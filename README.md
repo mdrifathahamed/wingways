@@ -18,8 +18,9 @@ Wingways puts these tracks back on the Earth and lets them move. It opens on tod
 ## What can you do with it?
 
 - **Turn and zoom the Earth.** Drag to turn, and scroll or pinch to come closer. From far away each bird is a dot. Only when you come close does the dot give way to a small 3D bird, which grows as you approach, trails its route behind it and flies in the manner of its species: a stork soars, a turkey vulture rocks with its wings in a V, and a puffin whirrs at about eleven beats a second.
+- **Find your way back.** The compass turns north up again, and a second press returns to the whole Earth.
 - **Change the date and the year.** All years share one calendar by default. Choose a single year to see only the birds that were tracked in it.
-- **Follow one bird.** Click a dot, or choose a species and press *Follow one bird*.
+- **Follow one bird.** Click a line and press *Follow this bird*, click a dot, or choose a species and press *Follow one bird*. If the bird is not on its way at that moment, the calendar moves to the day it passed the place you clicked.
 - **Slow time down.** One second can be ten days, one hour, ten minutes, or one real second. At real speed the wings beat but the bird hardly moves across the map, which is perhaps the best way to feel how long these journeys are.
 - **Compare their speeds.** Each bird moves at the pace of its own recorded times, so the lines grow quickly when a bird travels and stop when it rests.
 
@@ -54,7 +55,7 @@ All tracks come from the [Movebank Data Repository](https://datarepository.moveb
 
 ## How were the tracks prepared?
 
-1. **Outliers were removed.** Positions that Movebank marks as outliers were left out, together with positions that would need an impossible speed (above 110 km/h for GPS tags and 90 km/h for the others) or a far jump out and back within 11 days.
+1. **Outliers were removed.** Positions that Movebank marks as outliers were left out, together with positions that would need an impossible speed (above 110 km/h for GPS tags and 90 km/h for the others) or a far jump out and back within 11 days. Harrier positions outside Europe and Africa were also treated as errors.
 2. **Real positions were kept.** For GPS tags I kept one recorded position in every 3 hours, and for Argos tags the most accurate one in every 6 hours. These positions were not averaged or smoothed.
 3. **Light-level tracks were smoothed.** These tags estimate position from the times of sunrise and sunset, so their tracks were smoothed with a Gaussian window (standard deviation of one day).
 4. **Redundant points were dropped.** A point was removed only if the line stayed within 4 km (GPS), 10 km (Argos) or 15 km (light level) of it, at the right time.

@@ -186,7 +186,7 @@ function speciesList() {
   list.forEach((el, i) => { el.onclick = () => pickSpecies(S.taxon === i ? -1 : i); });
 }
 function pickSpecies(i) {
-  S.taxon = i; S.bird = null; stopFollow();
+  closeAsk(); S.taxon = i; S.bird = null; stopFollow();
   list.forEach((el, k) => el.setAttribute('aria-pressed', k === i));
   chart(); card();
   if (i < 0) { flyTo(S.lon, S.lat, wholeEarth()); return; }
@@ -206,7 +206,7 @@ function pickBird(h, follow) {
 function startFollow(h) {
   const p = place(h.p);
   if (!S.follow && S.rate > .008) { S.before = S.rate; setRate(1 / 144); }
-  S.follow = true; flyTo(p.lon, p.lat, Math.min(S.dist, FOLLOW_AT));
+  S.level = false; S.follow = true; flyTo(p.lon, p.lat, Math.min(S.dist, FOLLOW_AT));
   const q = place([0, 1, 2].map(k => h.p[k] + D.aim(h, way)[k] * .01));      // look at the bird from the side
   S.goal.heading = Math.atan2(turn(p.lon, q.lon) * Math.cos(p.lat * RAD), q.lat - p.lat) / RAD + 55;
 }
@@ -284,12 +284,13 @@ function controls() {
   const n = y => D.years[y].size;
   $('year').innerHTML = '<option value="">All years together</option>' + Object.keys(D.years).map(y => `<option value="${y}">${y} (${n(y)} ${n(y) === 1 ? 'bird' : 'birds'})</option>`).join('');
   $('months').innerHTML = D.MONTHS.map((m, i) => `<span style="left:${D.MONTH_AT[i] / 365 * 100}%">${m}</span>`).join('');
-  $('year').onchange = e => { S.year = e.target.value ? +e.target.value : null; S.bird = null; stopFollow(); chart(); shown = D.heads(S.cal, S.year); card(); live(); };
+  $('year').onchange = e => { closeAsk(); S.year = e.target.value ? +e.target.value : null; S.bird = null; stopFollow(); chart(); shown = D.heads(S.cal, S.year); card(); live(); };
   $('speed').onchange = e => { S.rate = +e.target.value; S.before = null; S.wake = 1; live(); };
   $('play').onclick = () => setPlay(!S.play);
   $('today').onclick = () => { S.cal = today(); };
   $('when').oninput = e => { S.cal = +e.target.value; S.wake = 1; };
   $('whole').onchange = e => { lines.uniforms.uFaint.value = e.target.checked ? .08 : 0; S.wake = 1; };
+  $('compass').onclick = compass;
   $('about-open').onclick = () => $('about').showModal();
   setPlay(S.play);
 }
@@ -309,7 +310,7 @@ function about() {
     <li><b>Do more dots mean more birds?</b> No. They mean more tags. White storks fill the map because 150 of them were tracked, not because they outnumber the stints.</li>
     <li><b>Are the 3D birds real?</b> Their routes are, but their bodies are simple models drawn far larger than life. Wingbeat rates are calculated from body size (Pennycuick 1996). A bird that stays in one area is drawn flying loops beside its recorded position.</li>
     <li><b>What are the blue hills in the time bar?</b> The distance flown by the tracked birds on each day of the year.</li></ul>
-    <h3>Controls</h3><p>Drag to turn, scroll or pinch to zoom, right-drag or twist to look around. Click a dot to choose that bird. Space plays and pauses, the left and right arrows move one day. The faint grid that appears close to the ground has lines every 0.1 and 0.02 degrees.</p>
+    <h3>Controls</h3><p>Drag to turn, scroll or pinch to zoom, right-drag or twist to look around. Click a line or a dot to follow that bird. The compass turns north up again; press it once more to see the whole Earth. Space plays and pauses, the left and right arrows move one day. The faint grid that appears close to the ground has lines every 0.1 and 0.02 degrees.</p>
     <h3>Data</h3><div style="overflow-x:auto"><table><tr><th>Species</th><th>Authors</th><th>Tag</th><th>Source</th></tr>${rows}</table></div>
     <p>All data come from the Movebank Data Repository. Changes made: outliers removed, positions thinned, light-level tracks smoothed. Map: Natural Earth, public domain.</p>
     <h3>Credits</h3><p>© 2026 Md Rifath Ahamed, Master's student, Ecology and Evolutionary Biology, University of Helsinki. Look inspired by Henrikki Tenkanen's Midsummer movement map. Built with three.js (MIT) and the Barlow typeface (OFL). Code and README are on <a href="https://github.com/mdrifathahamed/wingways">GitHub</a>.</p>
@@ -327,6 +328,57 @@ function hit(x, y, reach) {
   }
   return best;
 }
+/** The line under the pointer: { bird, day, p }, and the bird itself if it is on its way now. */
+function lineHit(x, y, pixels) {
+  const eyeAt = camera.position, ray = V().set(x / W * 2 - 1, 1 - y / H * 2, .5).unproject(camera).sub(eyeAt).normalize();
+  const r = lift(), b = eyeAt.dot(ray), c = eyeAt.lengthSq() - r * r, root = b * b - c;
+  if (root < 0) return null;
+  const away = -b - Math.sqrt(root), q = V().copy(eyeAt).addScaledVector(ray, away).divideScalar(r), whole = $('whole').checked;
+  const slant = Math.min(1 / Math.max(-ray.dot(q), .3), 2.5), reach = pixels * away * 2 * TAN / H * slant;
+  const now = D.dayOf(S.year ?? 2000, S.cal), age = day => (S.year === null ? (S.cal - D.calOf(day) + 365) % 365 : now - day);
+  const found = D.lineAt([q.x, q.y, q.z], reach, (bird, day) => {
+    if (S.taxon >= 0 && !S.bird && bird.taxon !== S.taxon) return Infinity;
+    const a = age(day);
+    if (a >= 0 && a < 45) return 0;                       // bright line of a bird on its way
+    return whole && (S.year === null || D.yearOf(day) === S.year) ? .4 : Infinity;
+  });
+  if (found) {
+    const a = age(found.day);
+    found.head = a >= 0 && a < 45 && shown.find(h => h.bird === found.bird && Math.abs(h.day - found.day - a) < 2);
+  }
+  return found;
+}
+/** Compass: first north up again; when north is up already, back to the whole Earth. */
+function compass() {
+  closeAsk(); S.idle = false; S.vLon = S.vLat = 0; S.wake = 1;
+  const straight = Math.abs(turn(0, S.heading)) < 2 && Math.abs(S.tilt) < 2;
+  if (S.goal) delete S.goal.heading;
+  S.level = true;
+  if (straight || S.dist > .8) { stopFollow(); flyTo(S.lon, 14, wholeEarth()); if (S.taxon >= 0) card(); }
+}
+function closeAsk() { S.ask = null; $('ask').hidden = true; S.wake = 1; }
+/** The pop-up at a clicked line. */
+function askToFollow(line) {
+  S.ask = line; S.wake = 1;
+  const el = $('ask'), when = `${D.dateText(D.calOf(line.day))} ${D.yearOf(line.day)}`;
+  el.innerHTML = `<button class="close" aria-label="Close">×</button><b>${specs[line.bird.taxon].name}</b><span>Passed here on ${when}.${line.head ? '' : ' Following starts on that day.'}</span><button class="main">Follow this bird</button>`;
+  el.querySelector('.close').onclick = closeAsk;
+  el.querySelector('.main').onclick = () => {
+    let head = line.head && shown.find(h => h.key === line.head.key);
+    if (!head) {                                          // go to the day when it was here
+      S.cal = D.calOf(line.day); shown = D.heads(S.cal, S.year);
+      head = shown.find(h => h.bird === line.bird && h.year === D.yearOf(line.day));
+    }
+    closeAsk();
+    if (head) { pickBird(head, true); live(); }
+  };
+  el.hidden = false; placeAsk();
+}
+function placeAsk() {
+  const el = $('ask'), [x, y] = screen(S.ask.p);
+  if (!facing(S.ask.p)) return closeAsk();
+  el.style.transform = `translate(${clamp(x + 14, 8, W - el.offsetWidth - 8)}px,${clamp(y + 14, 8, H - el.offsetHeight - (small ? 200 : 140))}px)`;
+}
 const pixelAngle = () => S.dist * 2 * TAN / H / RAD;
 function drag(dx, dy) {
   const h = S.heading * RAD, k = Math.min(pixelAngle(), .35), ex = dx * Math.cos(h) - dy * Math.sin(h), ny = dy * Math.cos(h) + dx * Math.sin(h);
@@ -336,15 +388,18 @@ function drag(dx, dy) {
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]);
   if (fingers.size === 1) moved = 0;
-  pinch = null; S.idle = false; S.vLon = S.vLat = 0; $('tip').hidden = true; S.wake = 1;
+  pinch = null; S.level = S.idle = false; S.vLon = S.vLat = 0; $('tip').hidden = true; S.wake = 1;
+  if (S.ask) closeAsk();
 });
 canvas.addEventListener('pointermove', e => {
   const was = fingers.get(e.pointerId);
   if (!was) {
     if (e.pointerType !== 'mouse') return;
-    const h = hit(e.clientX, e.clientY, 14), t = $('tip');
-    canvas.classList.toggle('over', !!h); t.hidden = !h;
-    if (h) { t.textContent = `${specs[h.bird.taxon].name}, tracked in ${h.year}`; t.style.left = Math.min(e.clientX + 14, W - t.offsetWidth - 8) + 'px'; t.style.top = e.clientY + 14 + 'px'; }
+    if (e.timeStamp - (S.hovered || 0) < 50) return;
+    S.hovered = e.timeStamp;
+    const h = hit(e.clientX, e.clientY, 14), line = !h && !S.ask && lineHit(e.clientX, e.clientY, 7), t = $('tip'), any = h || line;
+    canvas.classList.toggle('over', !!any); t.hidden = !any;
+    if (any) { t.textContent = `${specs[any.bird.taxon].name}, tracked in ${h ? h.year : D.yearOf(line.day)}. Click to follow`; t.style.left = Math.min(e.clientX + 14, W - t.offsetWidth - 8) + 'px'; t.style.top = e.clientY + 14 + 'px'; }
     return;
   }
   const dx = e.clientX - was[0], dy = e.clientY - was[1];
@@ -362,7 +417,7 @@ canvas.addEventListener('pointermove', e => {
 const release = e => {
   if (!fingers.delete(e.pointerId)) return;
   pinch = null; canvas.classList.remove('drag');
-  if (e.type === 'pointerup' && moved < 5) { const h = hit(e.clientX, e.clientY, e.pointerType === 'mouse' ? 16 : 28); if (h) pickBird(h, true); }
+  if (e.type === 'pointerup' && moved < 5) { const h = hit(e.clientX, e.clientY, e.pointerType === 'mouse' ? 16 : 28); if (h) pickBird(h, true); else { const line = lineHit(e.clientX, e.clientY, e.pointerType === 'mouse' ? 9 : 22); if (line) askToFollow(line); } }
 };
 canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -383,7 +438,8 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') S.cal = (S.cal + 364) % 365;
   if (e.key === '+' || e.key === '=') zoom(.8);
   if (e.key === '-') zoom(1.25);
-  if (e.key === 'Escape' && S.taxon >= 0) pickSpecies(-1);
+  if (e.key === 'Escape' && S.ask) closeAsk();
+  else if (e.key === 'Escape' && S.taxon >= 0) pickSpecies(-1);
   S.wake = 1;
 });
 addEventListener('resize', () => { size(); S.wake = 1; });
@@ -420,20 +476,26 @@ function step(dt, real = dt) {
   }
 }
 function draw(dt) {
-  if (S.dist > .8 && !fingers.size && !S.follow) { S.heading = turn(0, S.heading) * Math.exp(-dt * 3); S.tilt *= Math.exp(-dt * 3); }   // north up again
-  aimCamera(); globe.sharpen(S.lon, S.lat, S.dist);
+  if ((S.level || S.dist > .8 && !S.follow) && !fingers.size) {
+    const f = Math.exp(-dt * (S.level ? 5 : 3));
+    S.heading = turn(0, S.heading) * f; S.tilt *= f;
+    if (Math.abs(S.heading) + Math.abs(S.tilt) < .05) S.level = false;
+  }   // north up again
+  aimCamera(); $('needle').setAttribute('transform', `rotate(${(-S.heading).toFixed(1)})`);
+  globe.sharpen(S.lon, S.lat, S.dist);
   const u = lines.uniforms, r = quality.ratio;
   const day = D.dayOf(S.year ?? 2000, S.cal), baseDay = lines.detail(D.toXYZ(S.lon, S.lat), S.dist, day, S.cal);
   u.uSize.value.set(W * r, H * r); u.uWidth.value = Math.max(1.15 * r, 1.1) * mix(1, 3.4, growth());
   u.uSwell.value = clamp((S.dist - .02) / .4, 0, 1); u.uNear.value = camera.near; u.uLift.value = lift();
   u.uAll.value = S.year === null ? 1 : 0; 
   u.uYear.value.set(D.yearStart(S.year ?? 2000) - baseDay, D.yearStart((S.year ?? 2000) + 1) - baseDay);
-  u.uTaxon.value = S.taxon; u.uBird.value = S.bird ? S.bird.id : -1; u.uDash.value = S.dist * 2 * TAN / H * 11;
+  u.uTaxon.value = S.taxon; u.uBird.value = S.ask ? S.ask.bird.id : S.bird ? S.bird.id : -1; u.uDash.value = S.dist * 2 * TAN / H * 11;
   heads.uniforms.uLift.value = u.uLift.value;
   heads.uniforms.uSize.value = 4.6 * r * (small ? 1.1 : 1);
   heads.set(shown, h => [(isChosen(h) ? 1.5 : 1) , (S.bird ? (isChosen(h) ? 1 : .35) : shownNow(h) ? 1 : .13) * (flying.has(h.key) ? Math.max(1 - closeness() * 1.2 * flying.get(h.key).grow, 0) : 1) * (h.gap ? -1 : 1)]);
   if (count % 8 === 0) chooseBirds();
   moveBirds(dt, fps);
+  if (S.ask) placeAsk();
   renderer.render(scene, camera);
 }
 function frame(t) {
@@ -441,7 +503,7 @@ function frame(t) {
   const real = (t - last) / 1000, dt = Math.min(real, .1);
   last = t; count++;
   if (real < .5) fps = mix(fps, 1 / Math.max(real, .004), .05);
-  const busy = S.play || S.goal || flying.size || fingers.size || S.idle || Math.abs(S.vLon) + Math.abs(S.vLat) > 1e-4 || S.wake || S.cal !== S.seen;
+  const busy = S.play || S.goal || S.level || flying.size || fingers.size || S.idle || Math.abs(S.vLon) + Math.abs(S.vLat) > 1e-4 || S.wake || S.cal !== S.seen;
   if (!busy) return;                                      // nothing moves: let the computer rest
   S.wake = 0; S.seen = S.cal;
   step(dt, real); draw(dt);

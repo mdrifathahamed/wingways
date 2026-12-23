@@ -64,6 +64,9 @@ DATA = [
     ("693bb4fc-0e25-4ae4-8e39-f03425614ee4", "gps", "CC BY 4.0", "Ilyashenko et al.", "10.5441/001/1.595"),
     ("ac6bd247-be0e-4897-924f-35eea89dccac", "gps", "CC BY 4.0", "Ilyashenko et al.", "10.5441/001/1.592"),
 ]
+# A few unfiltered Argos positions put harriers on Baffin Island and in the mid-Atlantic. The
+# birds of this study breed in Europe and winter in West Africa: west, south, east, north limits.
+RANGE = {"Circus pygargus": (-20, -5, 60, 62)}
 LC_RANK = {"3": 0, "2": 1, "1": 2, "0": 3, "A": 4, "B": 5}
 
 
@@ -110,7 +113,9 @@ def drop_spikes(p, t, kind):
             if len(q) <= n:
                 continue
             way, direct = path[n:] - path[:-n], km(q[n:], q[:-n])
-            for a in np.flatnonzero((way > 2 * far) & (direct < .25 * way) & (u[n:] - u[:-n] < 264)):
+            span = u[n:] - u[:-n]                   # very far trips count as wrong for up to 40 days
+            wrong = (way > 2 * far) & (span < 264) | (kind == "argos") & (way > 3000) & (span < 960)
+            for a in np.flatnonzero(wrong & (direct < .25 * way)):
                 legs = step[a], step[a + n - 1]
                 if min(legs) > .5 * far and not bad[a:a + n + 1].any():
                     bad[a + 1:a + n] = True
@@ -188,6 +193,9 @@ def read(job):
     birds = []
     keys = ["individual-taxon-canonical-name", "individual-local-identifier"]
     for (taxon, name), g in df.groupby(keys):
+        if taxon in RANGE:
+            west, south, east, north = RANGE[taxon]
+            g = g[g["lon"].between(west, east) & g["lat"].between(south, north)]
         g = g.sort_values("mid" if kind == "sites" else "t", kind="stable")
         if hours:
             g["bin"] = (g["t"] // hours).astype(int)

@@ -19,11 +19,13 @@
 <header>
   <h1><img src="LOGO" alt="">Wingways</h1>
   <p>See where the birds go</p>
+  <button id="compass" aria-label="North up"><svg viewBox="-24 -24 48 48" aria-hidden="true"><circle r="21"/><g id="needle"><path d="M0-15 5 0H-5Z" fill="#ff2fd0"/><path d="M0 15 5 0H-5Z" fill="#e8ebef"/></g></svg></button>
   <button id="about-open">About the data</button>
 </header>
 <nav id="species" aria-label="Species"></nav>
 <section id="card" hidden></section>
 <div id="tip" hidden></div>
+<div id="ask" role="dialog" aria-label="Follow this bird?" hidden></div>
 <p id="message" role="status" hidden></p>
 <footer>
   <div class="row">

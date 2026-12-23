@@ -116,6 +116,27 @@ export function kmToday(h) {
   return km;
 }
 
+/** The line nearest to a place on the ground (q), at most `reach` away (1 = 6371 km).
+ *  rate(bird, day) gives a penalty for a line, or Infinity when it is not on the screen. */
+export function lineAt(q, reach, rate) {
+  const [x, y, z] = q, p = [0, 0, 0];
+  let best = null, least = reach;
+  for (const b of birds) for (const [a, end] of b.parts) for (let i = a, k = a * 3; i < end; i++, k += 3) {
+    const ax = xyz[k], ay = xyz[k + 1], az = xyz[k + 2], dx = xyz[k + 3] - ax, dy = xyz[k + 4] - ay, dz = xyz[k + 5] - az;
+    const len = dx * dx + dy * dy + dz * dz;
+    if (len < 1e-14) continue;
+    const f = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / len, 0), 1);
+    // Quick look along the straight line, which lies up to len / 8 below the ground
+    if (Math.hypot(ax + dx * f - x, ay + dy * f - y, az + dz * f - z) > least + len / 6) continue;
+    between(i, f, p);
+    const day = time[i] + (time[i + 1] - time[i]) * f, d = Math.hypot(p[0] - x, p[1] - y, p[2] - z);
+    if (d >= least) continue;
+    const worth = d + rate(b, day) * reach;
+    if (worth < least) { least = worth; best = { bird: b, day, p: [...p] }; }
+  }
+  return best;
+}
+
 /** The direction of flight: the present step, or the last one that really went somewhere. */
 export function aim(h, out) {
   let i = h.i;
