@@ -5,21 +5,27 @@ import { unpack, toXYZ, birds, time, xyz, isGap, angle, between, calOf, segments
 
 export const COLORS = { sea: '#262626', land: '#000000', coast: '#b9b9b9', line: '#0a50dc', trail: '#5ab4ff', dot: '#ff2fd0' };
 
-function landPicture() {
-  const w = 4096, h = 2048, c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const g = c.getContext('2d'), pts = unpack(map.land.points);
-  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-  g.fillStyle = '#fff'; g.beginPath();
+// The land as one shape, in degrees. It is painted once for the whole Earth, and again in
+// detail around the place that is looked at from close by.
+function landShape() {
+  const shape = new Path2D(), pts = unpack(map.land.points);
   let at = 0;
   for (const n of map.land.size) {
-    for (let i = at; i < at + n; i++) g[i === at ? 'moveTo' : 'lineTo']((pts[2 * i] / 65534 + .5) * w, (.5 - pts[2 * i + 1] / 32767) * h);
+    for (let i = at; i < at + n; i++) shape[i === at ? 'moveTo' : 'lineTo'](pts[2 * i] / 32767 * 180, pts[2 * i + 1] / 32767 * 180);
     at += n;
   }
-  g.fill('evenodd');
-  const t = new THREE.CanvasTexture(c);
-  t.anisotropy = 4;
-  return t;
+  return shape;
+}
+function picture(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d'), texture = new THREE.CanvasTexture(c);
+  return { texture, paint(shape, west, south, east, north) {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    const x = w / (east - west), y = h / (north - south);
+    g.setTransform(x, 0, 0, -y, -west * x, north * y); g.fillStyle = '#fff'; g.fill(shape, 'evenodd');
+    texture.needsUpdate = true;
+  } };
 }
 
 function outline({ size, points }, radius, color, opacity) {
@@ -39,14 +45,23 @@ function outline({ size, points }, radius, color, opacity) {
 }
 
 export function earth() {
-  const group = new THREE.Group();
+  const group = new THREE.Group(), shape = landShape(), whole = picture(4096, 2048), near = picture(1024, 1024);
+  whole.paint(shape, -180, -90, 180, 90); whole.texture.anisotropy = 4;
+  const uniforms = {
+    map: { value: whole.texture }, close: { value: near.texture }, area: { value: new THREE.Vector4(0, 0, 0, 0) },
+    sea: { value: new THREE.Color(COLORS.sea) }, land: { value: new THREE.Color(COLORS.land) },
+  };
   const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), new THREE.ShaderMaterial({
-    uniforms: { map: { value: landPicture() }, sea: { value: new THREE.Color(COLORS.sea) }, land: { value: new THREE.Color(COLORS.land) } },
+    uniforms,
     vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
       void main(){ vUv = uv; vN = position; vP = position; gl_Position = projectionMatrix*viewMatrix*vec4(position,1.); }`,
-    fragmentShader: `uniform sampler2D map; uniform vec3 sea, land; varying vec2 vUv; varying vec3 vN, vP;
+    fragmentShader: `uniform sampler2D map, close; uniform vec4 area; uniform vec3 sea, land; varying vec2 vUv; varying vec3 vN, vP;
       void main(){
-        float m = texture2D(map, vUv).r, w = max(fwidth(m)*.7, .04);
+        float m = texture2D(map, vUv).r;
+        vec2 q = area.z > 0. ? (vUv - area.xy)/area.zw : vec2(-1.), side = min(q, 1. - q);
+        float inside = clamp(min(side.x, side.y)*30., 0., 1.);
+        m = mix(m, texture2D(close, q).r, inside);
+        float w = max(fwidth(m)*.7, .04);
         float edge = 1. - max(dot(normalize(vN), normalize(cameraPosition - vP)), 0.);
         vec3 c = mix(sea, land, smoothstep(.5 - w, .5 + w, m));
         c = c*(1. - .55*pow(edge, 3.)) + vec3(.02,.09,.26)*pow(edge, 5.);
@@ -61,9 +76,19 @@ export function earth() {
       void main(){ vec3 d = normalize(vP - cameraPosition); float b = length(cameraPosition - d*dot(cameraPosition, d));
         float a = pow(clamp((1.10 - b)/.10, 0., 1.), 3.); gl_FragColor = vec4(vec3(.05,.17,.42)*a, 1.); }`,
   }));
-  const borders = outline(map.borders, 1.0004, COLORS.coast, .16);
-  group.add(ball, glow, borders, outline(map.land, 1.0004, COLORS.coast, .5));
-  return group;
+  const borders = outline(map.borders, 1.00012, COLORS.coast, .16);
+  group.add(ball, glow, borders, outline(map.land, 1.00012, COLORS.coast, .5));
+  let last = null;
+  const sharpen = (lon, lat, dist) => {
+    lon = ((lon + 540) % 360 + 360) % 360 - 180;
+    if (dist > .25) { uniforms.area.value.z = 0; last = null; return; }
+    const high = Math.max(dist * 57 * 3, 1.5), wide = high / Math.max(Math.cos(lat * Math.PI / 180), .15);
+    if (last && Math.abs(lon - last.lon) < last.wide * .3 && Math.abs(lat - last.lat) < last.high * .3 && high / last.high > .5 && high / last.high < 1.3) return;
+    last = { lon, lat, wide, high };
+    near.paint(shape, lon - wide, lat - high, lon + wide, lat + high);
+    uniforms.area.value.set((lon - wide + 180) / 360, (lat - high + 90) / 180, wide / 180, high / 90);
+  };
+  return { group, sharpen };
 }
 
 /** Every step of every bird as a thin ribbon; the shader decides what is lit at this moment. */
@@ -91,7 +116,7 @@ export function routes() {
   add('aA', A, 3); add('aB', B, 3); add('aT', T, 4); add('aM', M, 3);
   g.instanceCount = T.length / 4;
   const uniforms = {
-    uSize: { value: new THREE.Vector2(1, 1) }, uWidth: { value: 1.4 }, uAll: { value: 1 },
+    uSize: { value: new THREE.Vector2(1, 1) }, uWidth: { value: 1.4 }, uSwell: { value: 1 }, uLift: { value: 1.0008 }, uNear: { value: .001 }, uAll: { value: 1 },
     uNow: { value: 0 }, uCal: { value: 0 }, uTrail: { value: 45 }, uFaint: { value: .08 },
     uYear: { value: new THREE.Vector2(-1e6, 1e6) }, uTaxon: { value: -1 }, uBird: { value: -1 }, uDash: { value: .01 },
     uLine: { value: new THREE.Color(COLORS.line) }, uBright: { value: new THREE.Color(COLORS.trail) },
@@ -99,7 +124,7 @@ export function routes() {
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: `attribute vec3 aA, aB, aM; attribute vec4 aT;
-      uniform vec2 uSize, uYear; uniform float uWidth, uAll, uNow, uCal, uTrail, uFaint, uTaxon, uBird;
+      uniform vec2 uSize, uYear; uniform float uWidth, uSwell, uLift, uNear, uAll, uNow, uCal, uTrail, uFaint, uTaxon, uBird;
       varying float vAge, vPath, vGap, vHide;
       void main(){
         float age = uAll > .5 ? mod(uCal - aT.y, 365.) : uNow - aT.x;
@@ -109,16 +134,20 @@ export function routes() {
         else if (uTaxon >= 0.) dim = abs(aM.y - uTaxon) < .5 ? 1.4 : .10;
         bool lit = age >= 0. && age - aT.z < uTrail;
         if (!lit && !routes) { gl_Position = vec4(2., 2., 2., 1.); return; }
-        vec4 a = projectionMatrix*viewMatrix*vec4(aA*1.0008, 1.), b = projectionMatrix*viewMatrix*vec4(aB*1.0008, 1.);
-        if (a.w < .0005 || b.w < .0005) { gl_Position = vec4(2., 2., 2., 1.); return; }
+        vec4 a = projectionMatrix*viewMatrix*vec4(aA*uLift, 1.), b = projectionMatrix*viewMatrix*vec4(aB*uLift, 1.);
+        if (max(a.w, b.w) <= uNear) { gl_Position = vec4(2., 2., 2., 1.); return; }
+        float from = 0., to = 1.;                         // cut off the part behind the camera
+        if (a.w < uNear) from = (uNear - a.w)/(b.w - a.w); else if (b.w < uNear) to = (uNear - a.w)/(b.w - a.w);
+        vec4 a0 = a; a = mix(a0, b, from); b = mix(a0, b, to);
+        float along = mix(from, to, position.x);
         vec2 d = (b.xy/b.w - a.xy/a.w)*uSize; float l = length(d);
         d = l > 1e-4 ? d/l : vec2(1., 0.);
         float near = lit ? exp(-max(age, 0.)/6.) : 0.;
-        float width = uWidth*(1. + .9*near)*(dim > 1. ? 1.4 : 1.);
+        float width = uWidth*(1. + .9*near*uSwell)*(dim > 1. ? 1. + .4*uSwell : 1.);
         vec4 q = position.x < .5 ? a : b;
         q.xy += (vec2(-d.y, d.x)*position.y*width*.5 + d*(position.x - .5)*.6)/uSize*2.*q.w*.5*2.;
         gl_Position = q;
-        vAge = age - aT.z*position.x; vPath = aT.w + distance(aA, aB)*position.x; vGap = aM.z; vHide = dim;
+        vAge = age - aT.z*along; vPath = aT.w + distance(aA, aB)*along; vGap = aM.z; vHide = dim;
         if (!lit) vAge = 1e5;
       }`,
     fragmentShader: `uniform vec3 uLine, uBright; uniform float uTrail, uFaint, uDash;
@@ -141,11 +170,11 @@ export function dots(max = 2000) {
   const g = new THREE.BufferGeometry();
   const pos = new THREE.BufferAttribute(new Float32Array(max * 3), 3), look = new THREE.BufferAttribute(new Float32Array(max * 2), 2);
   g.setAttribute('position', pos); g.setAttribute('aLook', look);
-  const uniforms = { uSize: { value: 5 }, uColor: { value: new THREE.Color(COLORS.dot) } };
+  const uniforms = { uLift: { value: 1.0008 }, uSize: { value: 5 }, uColor: { value: new THREE.Color(COLORS.dot) } };
   const mesh = new THREE.Points(g, new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false,
-    vertexShader: `attribute vec2 aLook; uniform float uSize; varying vec2 vLook;
-      void main(){ vLook = aLook; gl_Position = projectionMatrix*viewMatrix*vec4(position*1.0015, 1.); gl_PointSize = uSize*aLook.x; }`,
+    vertexShader: `attribute vec2 aLook; uniform float uSize, uLift; varying vec2 vLook;
+      void main(){ vLook = aLook; gl_Position = projectionMatrix*viewMatrix*vec4(position*uLift, 1.); gl_PointSize = uSize*aLook.x; }`,
     fragmentShader: `uniform vec3 uColor; varying vec2 vLook;
       void main(){ float d = length(gl_PointCoord - .5)*2.; float a = 1. - smoothstep(.75, 1., d);
         if (vLook.y < 0.) a *= smoothstep(.45, .65, d);

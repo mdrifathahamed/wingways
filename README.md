@@ -18,9 +18,10 @@ Wingways puts these tracks back on the Earth and lets them move. It opens on tod
 
 ## What can you do with it?
 
-- **Turn and zoom the Earth.** Drag to turn, and scroll or pinch to come closer. When you are near enough, the dots become small 3D birds that fly in the manner of their species: a stork soars, a turkey vulture rocks with its wings in a V, and a puffin whirrs at about eleven beats a second.
+- **Turn and zoom the Earth.** Drag to turn, and scroll or pinch to come closer. From far away each bird is a dot. Only at the closest zoom does the dot give way to a small 3D bird, which flies in the manner of its species: a stork soars, a turkey vulture rocks with its wings in a V, and a puffin whirrs at about eleven beats a second.
 - **Change the date and the year.** All years share one calendar by default. Choose a single year to see only the birds that were tracked in it.
 - **Follow one bird.** Click a dot, or choose a species and press *Follow one bird*.
+- **Slow time down.** One second can be ten days, one hour, ten minutes, or one real second. At real speed the wings beat but the bird hardly moves across the map, which is perhaps the best way to feel how long these journeys are.
 - **Compare their speeds.** Each bird moves at the pace of its own recorded times, so the lines grow quickly when a bird travels and stop when it rests.
 
 ![Following a white stork](media/follow.jpg)

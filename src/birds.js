@@ -137,9 +137,10 @@ const fragmentShader = `
   varying vec3 vColor, vN, vP;
   void main(){
     vec3 n = normalize(vN), v = normalize(cameraPosition - vP), l = normalize(uUp*.9 + v*.8);
-    float light = .46 + .68*max(dot(n, l), 0.);
+    float light = .40 + .62*max(dot(n, l), 0.);
     float rim = pow(1. - abs(dot(n, v)), 3.);
-    vec3 c = vColor*light + vec3(.22,.38,.62)*rim*.8 + vec3(.030,.034,.042)*(.6 + dot(n, l)*.6);
+    vec3 soft = mix(vec3(dot(vColor, vec3(.3,.6,.1))), vColor, .80);   // muted, like feathers in haze
+    vec3 c = soft*light*vec3(.95,.97,1.) + vec3(.30,.36,.44)*rim*.28 + vec3(.026,.028,.032);
     gl_FragColor = vec4(c, uAlpha);
     #include <colorspace_fragment>
   }`;
@@ -156,7 +157,7 @@ export class Bird {
       uCurl: { value: spec.wing.fingers ? .28 : .04 }, uAngle: { value: new THREE.Vector2() },
       uUp: { value: new THREE.Vector3(0, 1, 0) }, uAlpha: { value: 1 },
     };
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide }));
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader, fragmentShader, side: THREE.DoubleSide, transparent: true }));
     this.mesh.frustumCulled = false;
     this.object = new THREE.Group();
     this.object.add(this.mesh);

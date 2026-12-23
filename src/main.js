@@ -11,8 +11,7 @@ const specs = D.taxa.map(t => SPECIES[t]);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---- State
-const now = new Date();
-const today = () => { const n = new Date(); return D.calOf((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate(), n.getHours(), n.getMinutes()) - Date.UTC(1990, 0, 1)) / 864e5); };
+const today = () => D.calOf((Date.now() - Date.UTC(1990, 0, 1)) / 864e5);      // UTC, like the tracks
 const S = {
   cal: today(), year: null, play: !calm, rate: 1, taxon: -1, bird: null, follow: false, before: null,
   lon: 20, lat: 14, dist: 3, heading: 0, tilt: 0, vLon: 0, vLat: 0, idle: true, goal: null,
@@ -24,8 +23,13 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false
 renderer.setClearColor('#101113');
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(FOV, 1, .001, 20);
 const lines = routes(), heads = dots(), flock = new THREE.Group();
-scene.add(earth(), lines.mesh, heads.mesh, flock);
+const globe = earth();
+scene.add(globe.group, lines.mesh, heads.mesh, flock);
 
+// Zoom: CLOSEST is the nearest camera distance (1 = 6371 km). Only between BIRDS_FROM and
+// BIRDS_FULL do the dots turn into small birds; further out there are dots only.
+const CLOSEST = .008, BIRDS_FROM = .022, BIRDS_FULL = .012;
+const closeness = () => clamp((BIRDS_FROM - S.dist) / (BIRDS_FROM - BIRDS_FULL), 0, 1);
 const quality = { ratio: Math.min(devicePixelRatio, 2), birds: 14 };
 let W = 1, H = 1, small = false;
 function size() {
@@ -87,19 +91,20 @@ let shown = [];
 const flying = new Map();
 const shownNow = h => S.taxon < 0 || h.bird.taxon === S.taxon;
 const isChosen = h => S.bird && h.key === S.bird.key;
-const birdPixels = (h, near) => 46 * clamp(specs[h.bird.taxon].span ** .4, .62, 1.35) * mix(.9, 2.5, near) * (isChosen(h) ? 1.35 : 1) * clamp(Math.min(W, H) / 800, .7, 1.3);
+const BIRD_SIZE = 40;                                     // wingspan on the screen, in pixels, for a 1 m bird
+const birdPixels = h => BIRD_SIZE * clamp(specs[h.bird.taxon].span ** .4, .68, 1.3);
 
 function chooseBirds() {
-  const near = 1 - clamp(Math.log(S.dist / .05) / Math.log(.9 / .05), 0, 1), picked = [];
-  if (S.dist < .9 || S.bird) {
+  const picked = [];
+  if (closeness() > 0) {
     const [ox, oy] = middle(), cx = W / 2 - ox, cy = H / 2 - oy;
-    const list = shown.filter(h => (isChosen(h) || (S.dist < .9 && shownNow(h))) && facing(h.p)).map(h => {
+    const list = shown.filter(h => (isChosen(h) || shownNow(h)) && facing(h.p)).map(h => {
       const [x, y] = screen(h.p);
-      return { h, x, y, far: isChosen(h) ? -1 : Math.hypot(x - cx, y - cy) - (flying.has(h.key) ? 30 : 0) };
+      return { h, x, y, far: isChosen(h) ? -1 : Math.hypot(x - cx, y - cy) - (flying.has(h.key) ? 20 : 0) };
     }).filter(o => o.x > -40 && o.x < W + 40 && o.y > -40 && o.y < H + 40).sort((a, b) => a.far - b.far);
     for (const o of list) {
       if (picked.length >= quality.birds) break;
-      const gap = birdPixels(o.h, near) * .95;
+      const gap = birdPixels(o.h) * 1.6;
       if (picked.every(q => Math.hypot(q.x - o.x, q.y - o.y) > gap)) picked.push(o);
     }
   }
@@ -115,7 +120,7 @@ function chooseBirds() {
 const tmp = { up: V(), fwd: V(), right: V(), pos: V(), m: new THREE.Matrix4() }, way = [0, 0, 0];
 function moveBirds(dt, fps) {
   const byKey = new Map(shown.map(h => [h.key, h]));
-  const near = 1 - clamp(Math.log(S.dist / .05) / Math.log(.9 / .05), 0, 1);
+  const near = closeness();
   for (const [k, f] of flying) {
     const h = byKey.get(k);
     f.grow = clamp(f.grow + (f.leaving || !h ? -dt : dt) * 3, 0, 1);
@@ -126,8 +131,8 @@ function moveBirds(dt, fps) {
     if (!fwd.lengthSq()) fwd.copy(eye.north);
     if (f.dir) fwd.lerp(f.dir, Math.exp(-dt * 5)).addScaledVector(up, -fwd.dot(up)).normalize();
     f.dir = (f.dir || V()).copy(fwd);
-    pos.copy(up);
-    const pixel = camera.position.distanceTo(pos) * 2 * TAN / H, span = birdPixels(h, near) * pixel * f.grow;
+    pos.copy(up).multiplyScalar(lines.uniforms.uLift.value);
+    const pixel = camera.position.distanceTo(pos) * 2 * TAN / H, span = birdPixels(h) * pixel * f.grow * (.5 + .5 * near);
     // A bird that stays in one area circles over it, so that it does not hang in the air
     f.rest = mix(f.rest ?? (D.kmToday(h) < 40 ? 1 : 0), D.kmToday(h) < 40 ? 1 : 0, 1 - Math.exp(-dt * 2));
     let bank = 0;
@@ -146,6 +151,7 @@ function moveBirds(dt, fps) {
     m.makeBasis(fwd, up, right).scale(right.setScalar(span / spec.span)).setPosition(pos);
     f.bird.object.matrix.copy(m); f.bird.object.matrixWorldNeedsUpdate = true;
     f.bird.uniforms.uUp.value.copy(tmp.up);
+    f.bird.uniforms.uAlpha.value = near * f.grow;
     f.bird.pose(dt, fps / 3.2);
   }
 }
@@ -181,8 +187,8 @@ function pickBird(h, follow) {
 }
 function startFollow(h) {
   const p = place(h.p);
-  if (!S.follow && S.rate > .25) { S.before = S.rate; setRate(.25); }
-  S.follow = true; flyTo(p.lon, p.lat, Math.min(S.dist, .10));
+  if (!S.follow && S.rate > .05) { S.before = S.rate; setRate(1 / 24); }
+  S.follow = true; flyTo(p.lon, p.lat, Math.min(S.dist, BIRDS_FULL * .85));
   const q = place([0, 1, 2].map(k => h.p[k] + D.aim(h, way)[k] * .01));      // look at the bird from the side
   S.goal.heading = Math.atan2(turn(p.lon, q.lon) * Math.cos(p.lat * RAD), q.lat - p.lat) / RAD + 55;
 }
@@ -190,7 +196,7 @@ function stopFollow() {
   S.follow = false;
   if (S.before) { setRate(S.before); S.before = null; }
 }
-const setRate = r => { S.rate = r; $('speed').value = [...$('speed').options].map(o => o.value).find(v => Math.abs(v - r) < .001); };
+const setRate = r => { S.rate = r; $('speed').value = [...$('speed').options].map(o => o.value).find(v => Math.abs(v / r - 1) < .01); };
 
 function card() {
   const el = $('card');
@@ -236,8 +242,10 @@ function live() {
   for (const h of shown) counts[h.bird.taxon]++;
   list.forEach((el, i) => { const n = el.lastChild; n.textContent = counts[i]; n.className = counts[i] ? '' : 'none'; el.title = `${specs[i].name}: ${counts[i]} dots on the globe now`; });
   $('date').textContent = D.dateText(S.cal);
+  const sec = Math.floor(S.cal % 1 * 86400 + .01), two = x => String(Math.floor(x)).padStart(2, '0');
+  $('clock').textContent = S.rate > .05 ? '' : `${two(sec / 3600)}:${two(sec / 60 % 60)}${S.rate < .0001 ? ':' + two(sec % 60) : ''} UTC`;
   const n = new Set(shown.map(h => h.bird.id)).size;
-  $('status').textContent = S.year === null ? (small ? `${n} birds, all years` : `${n} birds from 1991–2024, shown on one calendar`) : n ? `${n} ${n === 1 ? 'bird' : 'birds'} tracked on this day in ${S.year}` : `No bird was tracked on this day in ${S.year}`;
+  $('status').textContent = S.year === null ? (small ? `${n} birds, all years` : `${n} birds, all years 1991–2024`) : n ? `${n} ${n === 1 ? 'bird' : 'birds'} tracked on this day in ${S.year}` : `No bird was tracked on this day in ${S.year}`;
   const h = S.bird && shown.find(isChosen);
   if (h && $('c-when')) {
     $('c-when').textContent = `tracked in ${h.year}`;
@@ -259,7 +267,7 @@ function controls() {
   $('year').innerHTML = '<option value="">All years together</option>' + Object.keys(D.years).map(y => `<option value="${y}">${y} (${n(y)} ${n(y) === 1 ? 'bird' : 'birds'})</option>`).join('');
   $('months').innerHTML = D.MONTHS.map((m, i) => `<span style="left:${D.MONTH_AT[i] / 365 * 100}%">${m}</span>`).join('');
   $('year').onchange = e => { S.year = e.target.value ? +e.target.value : null; S.bird = null; stopFollow(); chart(); shown = D.heads(S.cal, S.year); card(); live(); };
-  $('speed').onchange = e => { S.rate = +e.target.value; S.before = null; };
+  $('speed').onchange = e => { S.rate = +e.target.value; S.before = null; S.wake = 1; live(); };
   $('play').onclick = () => setPlay(!S.play);
   $('today').onclick = () => { S.cal = today(); };
   $('when').oninput = e => { S.cal = +e.target.value; S.wake = 1; };
@@ -296,7 +304,7 @@ let moved = 0, pinch = null;
 function hit(x, y, reach) {
   let best = null, d0 = reach;
   for (const h of shown) if (facing(h.p)) {
-    const [a, b] = screen(h.p), f = flying.get(h.key), d = Math.hypot(a - x, b - y) - (f ? 22 : 0) - (shownNow(h) ? 4 : 0);
+    const [a, b] = screen(h.p), f = flying.get(h.key), d = Math.hypot(a - x, b - y) - (f ? 8 : 0) - (shownNow(h) ? 4 : 0);
     if (d < d0) { d0 = d; best = h; }
   }
   return best;
@@ -340,7 +348,7 @@ const lift = e => {
 };
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
-const zoom = f => { S.idle = false; S.wake = 1; if (S.goal) S.goal.dist = clamp(S.goal.dist * f, .02, wholeEarth() * 1.3); S.dist = clamp(S.dist * f, .02, wholeEarth() * 1.3); };
+const zoom = f => { S.idle = false; S.wake = 1; if (S.goal) S.goal.dist = clamp(S.goal.dist * f, CLOSEST, wholeEarth() * 1.3); S.dist = clamp(S.dist * f, CLOSEST, wholeEarth() * 1.3); };
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   const f = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -120, 120) * .0016), before = S.dist;
@@ -364,14 +372,19 @@ addEventListener('resize', () => { size(); S.wake = 1; });
 
 // ---- One frame
 let last = 0, count = 0, slow = 0, fps = 60, told = 0;
-function step(dt) {
+function step(dt, real = dt) {
   if (S.play) {
-    S.cal += S.rate * dt;
+    S.cal += S.rate * Math.min(real, 1);
     if (S.cal >= 365) { S.cal %= 365; if (S.bird && S.year === null) S.bird.key++; }   // 31 Dec -> 1 Jan of the next year
   }
   shown = D.heads(S.cal, S.year);
   const mine = S.bird && shown.find(isChosen);
   if (S.bird && !mine) { say('The recording of this bird ends here.'); S.bird = null; stopFollow(); card(); }
+  if (S.follow && mine) {                                 // go along with the bird, then ease in the rest
+    const p = place(mine.p);
+    if (S.along && S.along.key === mine.key && Math.abs(turn(S.along.lon, p.lon)) < 5) { S.lon += turn(S.along.lon, p.lon); S.lat += p.lat - S.along.lat; }
+    S.along = { key: mine.key, ...p };
+  } else S.along = null;
   if (S.goal) {
     const g = S.goal, f = calm ? 1 : 1 - Math.exp(-dt * 2.6);
     if (S.follow && mine) Object.assign(g, place(mine.p));
@@ -390,14 +403,16 @@ function step(dt) {
 }
 function draw(dt) {
   if (S.dist > .8 && !fingers.size && !S.follow) { S.heading = turn(0, S.heading) * Math.exp(-dt * 3); S.tilt *= Math.exp(-dt * 3); }   // north up again
-  aimCamera();
+  aimCamera(); globe.sharpen(S.lon, S.lat, S.dist);
   const u = lines.uniforms, r = quality.ratio;
-  u.uSize.value.set(W * r, H * r); u.uWidth.value = Math.max(1.15 * r, 1.1) * mix(1.5, 1, clamp(S.dist, 0, 1));
+  u.uSize.value.set(W * r, H * r); u.uWidth.value = Math.max(1.15 * r, 1.1);
+  u.uSwell.value = clamp((S.dist - .02) / .4, 0, 1); u.uNear.value = camera.near; u.uLift.value = 1 + clamp(S.dist * .004, .0002, .0008);
   u.uAll.value = S.year === null ? 1 : 0; u.uCal.value = S.cal; u.uNow.value = D.dayOf(S.year ?? 2000, S.cal);
   u.uYear.value.set(D.yearStart(S.year ?? 2000), D.yearStart((S.year ?? 2000) + 1));
   u.uTaxon.value = S.taxon; u.uBird.value = S.bird ? S.bird.id : -1; u.uDash.value = S.dist * 2 * TAN / H * 11;
-  heads.uniforms.uSize.value = mix(6.5, 4.6, clamp(S.dist / 2, 0, 1)) * r * (small ? 1.1 : 1);
-  heads.set(shown, h => [isChosen(h) ? 1.7 : 1, (S.bird ? (isChosen(h) ? 1 : .35) : shownNow(h) ? 1 : .13) * (h.gap ? -1 : 1)]);
+  heads.uniforms.uLift.value = u.uLift.value;
+  heads.uniforms.uSize.value = 4.6 * r * (small ? 1.1 : 1);
+  heads.set(shown, h => [(isChosen(h) ? 1.5 : 1) * (flying.has(h.key) ? mix(1, .55, closeness()) : 1), (S.bird ? (isChosen(h) ? 1 : .35) : shownNow(h) ? 1 : .13) * (h.gap ? -1 : 1)]);
   if (count % 8 === 0) chooseBirds();
   moveBirds(dt, fps);
   renderer.render(scene, camera);
@@ -410,7 +425,7 @@ function frame(t) {
   const busy = S.play || S.goal || flying.size || fingers.size || S.idle || Math.abs(S.vLon) + Math.abs(S.vLat) > 1e-4 || S.wake || S.cal !== S.seen;
   if (!busy) return;                                      // nothing moves: let the computer rest
   S.wake = 0; S.seen = S.cal;
-  step(dt); draw(dt);
+  step(dt, real); draw(dt);
   $('when').value = S.cal;
   if (t - told > 200) { told = t; live(); }
   // Slow computer: fewer pixels first, then fewer 3D birds

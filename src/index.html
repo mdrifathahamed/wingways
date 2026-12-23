@@ -27,13 +27,14 @@
 <footer>
   <div class="row">
     <button id="play" class="main" aria-label="Pause">Pause</button>
-    <output id="date"></output>
+    <output id="date"></output><span id="clock"></span>
     <span id="status"></span>
     <span class="fill"></span>
     <button id="today">Today</button>
     <label>Year <select id="year"></select></label>
     <label>Speed <select id="speed">
-      <option value="0.0416667">1 hour per second</option><option value="0.25">6 hours per second</option>
+      <option value="0.000011574">Real time</option><option value="0.00069444">1 minute per second</option><option value="0.0034722">5 minutes per second</option>
+      <option value="0.0069444">10 minutes per second</option><option value="0.0416667">1 hour per second</option><option value="0.25">6 hours per second</option>
       <option value="1" selected>1 day per second</option><option value="3">3 days per second</option><option value="10">10 days per second</option>
     </select></label>
     <label class="check"><input type="checkbox" id="whole" checked> Whole routes</label>
