@@ -100,9 +100,11 @@ python scripts/prepare_tracks.py    # downloads about 200 MB, writes build/
 | `src/data.js` | where every bird is at a given moment |
 | `src/main.js` | camera, buttons and panels |
 | `scripts/prepare_tracks.py` | downloads and cleans the tracks |
-| `video/bird_globe.py` | the script that made the film |
+| [`video/`](video/) | the script that made the film, with instructions |
 
-The film follows the beat of a song that you supply yourself (`python video/bird_globe.py song.mp3`; the instructions are at the top of the script). No music is included here, because the song I used is under copyright.
+## Do you want to make the film?
+
+The Python script that made the film is in the [`video`](video/) folder, together with [step-by-step instructions](video/README.md) for Windows and Mac. Bring a song of your own: the script finds its beat, and the birds follow it. No music is included here, because the song I used is under copyright.
 
 ## Credits
 
