@@ -69,3 +69,7 @@ If you share your film, please paste in the text of `bird_globe_credits.txt`: th
 ## Known limits
 
 This is the script exactly as it made the film. It still shows some false positions of Montagu's harriers and Atlantic puffins, and it counts five white-naped cranes as demoiselle cranes, so it says 19 species. The [globe](https://mdrifathahamed.github.io/wingways/) uses the cleaned data. All birds share one calendar, although they were tracked in different years.
+
+## Licence
+
+The script is free to use and change under the [MIT licence](../LICENSE). The bird data and your song keep their own terms.

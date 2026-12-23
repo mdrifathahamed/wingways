@@ -106,6 +106,14 @@ python scripts/prepare_tracks.py    # downloads about 200 MB, writes build/
 
 The Python script that made the film is in the [`video`](video/) folder, together with [step-by-step instructions](video/README.md) for Windows and Mac. Bring a song of your own: the script finds its beat, and the birds follow it. No music is included here, because the song I used is under copyright.
 
+## May you reuse it?
+
+Yes. The code is open under the [MIT licence](LICENSE): use it and change it as you like, as long as you keep the copyright notice. The licence covers the code only.
+
+- **The bird data** keep the terms their authors chose, CC0 or CC BY 4.0, as listed in the table above. This also applies to the cleaned tracks in `build/` and inside `index.html`.
+- **Bundled parts** keep their own licences: three.js (MIT) and the Barlow typeface (SIL Open Font License 1.1). Their texts are in [`licenses`](licenses/).
+- **The film, the pictures and the logo** in `media/` are not covered. Please ask me before you reuse them.
+
 ## Credits
 
 © 2026 Md Rifath Ahamed, Master's student, Ecology and Evolutionary Biology, University of Helsinki.
