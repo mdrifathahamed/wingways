@@ -15,6 +15,14 @@ Wingways puts these tracks back on the Earth and lets them move. It opens on tod
 
 [![The Wingways globe](media/globe.jpg)](https://mdrifathahamed.github.io/wingways/)
 
+## Where did the idea come from?
+
+It began with people, not birds. In 2014 Henrikki Tenkanen, at the University of Helsinki, mapped the movements of 5,000 Instagram users around Midsummer: thin blue lines between the places they had posted from, and bright dots on a black Finland. What would the same map look like if the travellers were birds? I wrote this down as a side project, to start once the final assignment of my AutoGIS course was done.
+
+The first answer was small. It was a 30-second video of 28 honey buzzards tagged in Finland ([Byholm et al. 2025](https://doi.org/10.5441/001/1.335)), many of which flew on to tropical Africa. I liked the colours and the size of the dots, yet one species and one country no longer seemed enough. The second answer was therefore the film above, in which 19 species cross the whole Earth and the lines run faster when the music does.
+
+A film, however, is made once. It chooses the route, the pace and the moment for you, and its birds keep time with a song and not with their own wings. I wanted a map in which each line has its own speed, the routes stay closer to the recorded ones, and anyone can stop at a line and meet the bird that drew it. Wingways is that map.
+
 ## What can you do with it?
 
 - **Turn and zoom the Earth.** Drag to turn, and scroll or pinch to come closer. From far away each bird is a dot. Only when you come close does the dot give way to a small 3D bird, which grows as you approach, trails its route behind it and flies in the manner of its species: a stork soars, a turkey vulture rocks with its wings in a V, and a puffin whirrs at about eleven beats a second.
@@ -100,6 +108,6 @@ The film follows the beat of a song that you supply yourself (`python video/bird
 
 © 2026 Md Rifath Ahamed, Master's student, Ecology and Evolutionary Biology, University of Helsinki.
 
-The look of the map was inspired by Henrikki Tenkanen's Midsummer movement map. The coastlines and borders are from [Natural Earth](https://www.naturalearthdata.com/) (public domain), the 3D graphics use [three.js](https://threejs.org) (MIT), and the typeface is Barlow (SIL Open Font License). The code was written with the help of Claude.
+The look of the map was inspired by Henrikki Tenkanen's *Midsummer movements of Instagram users* (2014, University of Helsinki); the data, code and animation here are separate from it. The coastlines and borders are from [Natural Earth](https://www.naturalearthdata.com/) (public domain), the 3D graphics use [three.js](https://threejs.org) (MIT), and the typeface is Barlow (SIL Open Font License). The code was written with the help of Claude.
 
 **Reference.** Pennycuick, C. J. (1996). Wingbeat frequency of birds in steady cruising flight: new data and improved predictions. *Journal of Experimental Biology*, 199, 1613–1618.
