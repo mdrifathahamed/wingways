@@ -49,14 +49,17 @@ export function earth() {
   whole.paint(shape, -180, -90, 180, 90); whole.texture.anisotropy = 4;
   const uniforms = {
     map: { value: whole.texture }, close: { value: near.texture }, area: { value: new THREE.Vector4(0, 0, 0, 0) },
-    sea: { value: new THREE.Color(COLORS.sea) }, land: { value: new THREE.Color(COLORS.land) },
+    sea: { value: new THREE.Color(COLORS.sea) }, land: { value: new THREE.Color(COLORS.land) }, grid: { value: 0 },
   };
   const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), new THREE.ShaderMaterial({
     uniforms,
     vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
       void main(){ vUv = uv; vN = position; vP = position; gl_Position = projectionMatrix*viewMatrix*vec4(position,1.); }`,
-    fragmentShader: `uniform sampler2D map, close; uniform vec4 area; uniform vec3 sea, land; varying vec2 vUv; varying vec3 vN, vP;
+    fragmentShader: `uniform sampler2D map, close; uniform vec4 area; uniform vec3 sea, land; uniform float grid; varying vec2 vUv; varying vec3 vN, vP;
+      // thin lines of latitude and longitude, n to a degree
+      float net(vec2 at, float n){ vec2 g = at*n, w = fwidth(g), l = 1. - smoothstep(vec2(0.), w*1.3, abs(fract(g + .5) - .5)); return max(l.x*step(w.x, .4), l.y*step(w.y, .4)); }
       void main(){
+        vec2 at = vec2(0.);
         float m = texture2D(map, vUv).r;
         vec2 q = vec2(-1.);
         if (area.z > 0.) {                                // the exact place on a round Earth, not on the flat facet
@@ -65,13 +68,16 @@ export function earth() {
           float lon = atan(-n.z, n.x)/6.2831853 + .5;
           if (lon - area.x > 1.) lon -= 1.; else if (lon < area.x) lon += 1.;
           q = (vec2(lon, asin(clamp(n.y, -1., 1.))/3.14159265 + .5) - area.xy)/area.zw;
+          at = vec2(lon*360., asin(clamp(n.y, -1., 1.))*57.29578);
         }
         vec2 side = min(q, 1. - q);
         float inside = clamp(min(side.x, side.y)*30., 0., 1.);
         m = mix(m, texture2D(close, q).r, inside);
         float w = max(fwidth(m)*.7, mix(.04, .3, inside));
         float edge = 1. - max(dot(normalize(vN), normalize(cameraPosition - vP)), 0.);
-        vec3 c = mix(sea, land, smoothstep(.5 - w, .5 + w, m));
+        vec3 ground = vec3(0.);
+        if (area.z > 0. && grid > 0.) ground = vec3(.024,.027,.032)*(net(at, 10.)*min(grid, 1.) + net(at, 50.)*clamp(grid - 1., 0., 1.)*.6);
+        vec3 c = ground + mix(sea, land, smoothstep(.5 - w, .5 + w, m));
         c = c*(1. - .55*pow(edge, 3.)) + vec3(.02,.09,.26)*pow(edge, 5.);
         gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
@@ -88,9 +94,10 @@ export function earth() {
   group.add(ball, glow, borders, outline(map.land, 1.00003, COLORS.coast, .5));
   let last = null;
   const sharpen = (lon, lat, dist) => {
+    uniforms.grid.value = Math.max(Math.min(Math.log2(.02 / dist), 1), 0) + Math.max(Math.min(Math.log2(.008 / dist), 1), 0);
     lon = ((lon + 540) % 360 + 360) % 360 - 180;
     if (dist > .25) { uniforms.area.value.z = 0; last = null; return; }
-    const high = Math.max(dist * 57 * 3, 1.5), wide = high / Math.max(Math.cos(lat * Math.PI / 180), .15);
+    const high = Math.max(dist * 57 * 3, .5), wide = high / Math.max(Math.cos(lat * Math.PI / 180), .15);
     if (last && Math.abs(lon - last.lon) < last.wide * .3 && Math.abs(lat - last.lat) < last.high * .3 && high / last.high > .5 && high / last.high < 1.3) return;
     last = { lon, lat, wide, high };
     near.paint(shape, lon - wide, lat - high, lon + wide, lat + high);
@@ -100,23 +107,31 @@ export function earth() {
 }
 
 /** Every step of every bird as a thin ribbon; the shader decides what is lit at this moment. */
-// A long step is cut into short straight pieces. From close by they must be shorter, or a line
-// would sink below the bird that flies along it.
-function pieces(longest) {
-  const A = [], B = [], T = [], M = [];
-  const p = [0, 0, 0];
-  for (const b of birds) {
-    let path = 0;
-    for (const [a, z] of b.parts) for (let i = a; i < z; i++) {
-      const w = angle(i, i + 1), n = Math.max(Math.ceil(w / longest), 1), dt = (time[i + 1] - time[i]) / n;
-      let from = between(i, 0, p).slice();
-      for (let k = 0; k < n; k++) {
-        const to = between(i, (k + 1) / n, p).slice(), day = time[i] + dt * k;
+// Every step of every track: first point, length, and the way flown before it.
+const steps = [];
+for (const b of birds) {
+  let path = 0;
+  for (const [a, z] of b.parts) for (let i = a; i < z; i++) { const w = angle(i, i + 1); steps.push([i, w, path, b]); path += w; }
+}
+// A long step is cut into short straight pieces. From close by they must be very short, or a
+// line would sink below the bird that flies along it; then only the surroundings are built.
+// Times are kept relative to `base`, because the graphics card counts in few digits.
+function pieces(longest, around = null, base = { day: 0, cal: 0 }) {
+  const A = [], B = [], T = [], M = [], p = [0, 0, 0];
+  const far = (q, reach) => Math.hypot(q[0] - around.p[0], q[1] - around.p[1], q[2] - around.p[2]) > reach;
+  for (const [i, w, path, b] of steps) {
+    if (around && far([xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]], around.reach + w)) continue;
+    const n = Math.max(Math.ceil(w / longest), 1), dt = (time[i + 1] - time[i]) / n;
+    let from = between(i, 0, p).slice();
+    for (let k = 0; k < n; k++) {
+      const to = between(i, (k + 1) / n, p).slice();
+      if (!around || n === 1 || !far(to, around.reach)) {
+        const day = time[i] + dt * k;
         A.push(...from); B.push(...to);
-        T.push(day, calOf(day), dt, path);
+        T.push(day - base.day, calOf(day) - base.cal, dt, path + k * w / n);
         M.push(b.id, b.taxon, isGap(i + 1) ? 1 : 0);
-        path += w / n; from = to;
       }
+      from = to;
     }
   }
   const g = new THREE.InstancedBufferGeometry();
@@ -177,8 +192,22 @@ export function routes() {
   }));
   mesh.frustumCulled = false;
   const coarse = mesh.geometry;
-  let fine = null;
-  return { mesh, uniforms, detail(close) { mesh.geometry = close ? (fine ||= pieces(.012)) : coarse; } };
+  let made = null;
+  /** Choose the lines for this view. p = place looked at, dist = distance of the camera. */
+  const detail = (p, dist, day, cal) => {
+    if (dist > .05) {
+      if (made) { mesh.geometry = coarse; made.g.dispose(); made = null; }
+    } else if (!made || Math.hypot(p[0] - made.p[0], p[1] - made.p[1], p[2] - made.p[2]) > made.reach * .15
+      || dist < made.dist * .6 || dist > made.dist * 1.6 || Math.abs(day - made.base.day) > 3 || Math.abs(cal - made.base.cal) > 3) {
+      const base = { day, cal }, reach = Math.sqrt(2 * dist) * 1.3 + .02, g = pieces(Math.sqrt(dist * .0033), { p, reach }, base);
+      if (made) made.g.dispose();
+      made = { g, p: [...p], reach, dist, base }; mesh.geometry = g;
+    }
+    const base = made ? made.base : { day: 0, cal: 0 };
+    uniforms.uNow.value = day - base.day; uniforms.uCal.value = cal - base.cal;
+    return base.day;
+  };
+  return { mesh, uniforms, detail };
 }
 
 export function dots(max = 2000) {

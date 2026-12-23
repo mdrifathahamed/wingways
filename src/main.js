@@ -26,10 +26,11 @@ const lines = routes(), heads = dots(), flock = new THREE.Group();
 const globe = earth();
 scene.add(globe.group, lines.mesh, heads.mesh, flock);
 
-// Zoom: CLOSEST is the nearest camera distance (1 = 6371 km). Only between BIRDS_FROM and
-// BIRDS_FULL do the dots turn into small birds; further out there are dots only.
-const CLOSEST = .008, BIRDS_FROM = .022, BIRDS_FULL = .012;
+// Zoom: CLOSEST is the nearest camera distance (1 = 6371 km). Between BIRDS_FROM and BIRDS_FULL
+// the dots turn into small birds; from GROW_FROM to CLOSEST the birds and lines grow.
+const CLOSEST = .002, BIRDS_FROM = .022, BIRDS_FULL = .012, GROW_FROM = .008, FOLLOW_AT = .0045;
 const closeness = () => clamp((BIRDS_FROM - S.dist) / (BIRDS_FROM - BIRDS_FULL), 0, 1);
+const growth = () => clamp(Math.log(GROW_FROM / S.dist) / Math.log(GROW_FROM / CLOSEST), 0, 1);
 const quality = { ratio: Math.min(devicePixelRatio, 2), birds: 14 };
 let W = 1, H = 1, small = false;
 function size() {
@@ -65,6 +66,7 @@ function portraits() {
 }
 
 // ---- Camera: a point on the ground, a distance, and a tilt that grows as you come closer
+const lift = () => 1 + clamp(S.dist * .004, .0002, .0008);
 const eye = { up: V(), east: V(), north: V(), at: V() };
 function aimCamera() {
   const a = S.lon * RAD, b = S.lat * RAD;
@@ -74,9 +76,10 @@ function aimCamera() {
   const near = 1 - clamp(Math.log(S.dist / .06) / Math.log(1.3 / .06), 0, 1);
   const tilt = clamp(near * 58 + S.tilt, 0, 78) * RAD, h = S.heading * RAD;
   const ahead = V().copy(eye.north).multiplyScalar(Math.cos(h)).addScaledVector(eye.east, Math.sin(h));
-  camera.position.copy(eye.up).addScaledVector(eye.up, S.dist * Math.cos(tilt)).addScaledVector(ahead, -S.dist * Math.sin(tilt));
+  eye.at.copy(eye.up).multiplyScalar(lift());
+  camera.position.copy(eye.at).addScaledVector(eye.up, S.dist * Math.cos(tilt)).addScaledVector(ahead, -S.dist * Math.sin(tilt));
   camera.up.copy(ahead).multiplyScalar(Math.cos(tilt)).addScaledVector(eye.up, Math.sin(tilt));
-  camera.lookAt(eye.up);
+  camera.lookAt(eye.at);
   camera.near = S.dist * .08; camera.far = S.dist + 3; camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
 }
@@ -91,8 +94,8 @@ let shown = [];
 const flying = new Map();
 const shownNow = h => S.taxon < 0 || h.bird.taxon === S.taxon;
 const isChosen = h => S.bird && h.key === S.bird.key;
-const BIRD_SIZE = 40;                                     // wingspan on the screen, in pixels, for a 1 m bird
-const birdPixels = h => BIRD_SIZE * clamp(specs[h.bird.taxon].span ** .4, .68, 1.3);
+const BIRD_SIZE = [40, 155];                               // wingspan on the screen, in pixels, for a 1 m bird: small, closest
+const birdPixels = h => BIRD_SIZE[0] * (BIRD_SIZE[1] / BIRD_SIZE[0]) ** growth() * clamp(specs[h.bird.taxon].span ** .4, .68, 1.3) * (small ? mix(1, .75, growth()) : 1);
 
 function chooseBirds() {
   const picked = [];
@@ -133,8 +136,8 @@ function moveBirds(dt, fps) {
     if (!fwd.lengthSq()) fwd.copy(eye.north);
     if (f.dir) fwd.lerp(f.dir, Math.exp(-dt * 5)).addScaledVector(up, -fwd.dot(up)).normalize();
     f.dir = (f.dir || V()).copy(fwd);
-    const lift = lines.uniforms.uLift.value;
-    pos.copy(up).multiplyScalar(lift);
+    const high = lift();
+    pos.copy(up).multiplyScalar(high);
     const pixel = camera.position.distanceTo(pos) * 2 * TAN / H, span = birdPixels(h) * pixel * f.grow * (.5 + .5 * near);
     // A bird that stays in one area does not hang in the air: it flies a loop that begins and
     // ends at its recorded position, where its line arrives.
@@ -142,7 +145,7 @@ function moveBirds(dt, fps) {
     f.rest = mix(f.rest ?? stays, stays, 1 - Math.exp(-dt * 2));
     if (f.rest < .01) f.ring = 0; else f.ring += dt * .5;
     right.crossVectors(fwd, up).normalize();
-    const home = pos.clone(), ahead = fwd.clone(), across = right.clone(), r = span * 1.5 * f.rest;
+    const home = pos.clone(), ahead = fwd.clone(), across = right.clone(), r = span * mix(1.5, 1, growth()) * f.rest;
     const loop = (turned, out) => out.copy(home).addScaledVector(across, r * (1 - Math.cos(turned))).addScaledVector(ahead, r * Math.sin(turned));
     let bank = 0;
     if (f.rest >= .01) {
@@ -159,8 +162,8 @@ function moveBirds(dt, fps) {
       while (k < track.length - 1 && track[k][3] < s) k++;
       if (track.length < 2) return out.copy(home).addScaledVector(ahead, -s * 1e-3);
       const [u, v] = [track[k - 1], track[k]], w = clamp((s - u[3]) / (v[3] - u[3]), 0, 1);
-      return out.set(mix(u[0], v[0], w), mix(u[1], v[1], w), mix(u[2], v[2], w)).normalize().multiplyScalar(lift);
-    }, pixel * 1.6, pixel * 7, .8 * near * f.grow);
+      return out.set(mix(u[0], v[0], w), mix(u[1], v[1], w), mix(u[2], v[2], w)).normalize().multiplyScalar(high);
+    }, pixel * mix(1.6, 4.5, growth()), pixel * mix(7, 20, growth()), .8 * near * f.grow);
     right.crossVectors(fwd, up).normalize();
     up.addScaledVector(right, bank).normalize(); right.crossVectors(fwd, up).normalize();
     m.makeBasis(fwd, up, right).scale(right.setScalar(span / spec.span)).setPosition(pos);
@@ -202,8 +205,8 @@ function pickBird(h, follow) {
 }
 function startFollow(h) {
   const p = place(h.p);
-  if (!S.follow && S.rate > .05) { S.before = S.rate; setRate(1 / 24); }
-  S.follow = true; flyTo(p.lon, p.lat, Math.min(S.dist, BIRDS_FULL * .85));
+  if (!S.follow && S.rate > .008) { S.before = S.rate; setRate(1 / 144); }
+  S.follow = true; flyTo(p.lon, p.lat, Math.min(S.dist, FOLLOW_AT));
   const q = place([0, 1, 2].map(k => h.p[k] + D.aim(h, way)[k] * .01));      // look at the bird from the side
   S.goal.heading = Math.atan2(turn(p.lon, q.lon) * Math.cos(p.lat * RAD), q.lat - p.lat) / RAD + 55;
 }
@@ -306,7 +309,7 @@ function about() {
     <li><b>Do more dots mean more birds?</b> No. They mean more tags. White storks fill the map because 150 of them were tracked, not because they outnumber the stints.</li>
     <li><b>Are the 3D birds real?</b> Their routes are, but their bodies are simple models drawn far larger than life. Wingbeat rates are calculated from body size (Pennycuick 1996). A bird that stays in one area is drawn flying loops beside its recorded position.</li>
     <li><b>What are the blue hills in the time bar?</b> The distance flown by the tracked birds on each day of the year.</li></ul>
-    <h3>Controls</h3><p>Drag to turn, scroll or pinch to zoom, right-drag or twist to look around. Click a dot to choose that bird. Space plays and pauses, the left and right arrows move one day.</p>
+    <h3>Controls</h3><p>Drag to turn, scroll or pinch to zoom, right-drag or twist to look around. Click a dot to choose that bird. Space plays and pauses, the left and right arrows move one day. The faint grid that appears close to the ground has lines every 0.1 and 0.02 degrees.</p>
     <h3>Data</h3><div style="overflow-x:auto"><table><tr><th>Species</th><th>Authors</th><th>Tag</th><th>Source</th></tr>${rows}</table></div>
     <p>All data come from the Movebank Data Repository. Changes made: outliers removed, positions thinned, light-level tracks smoothed. Map: Natural Earth, public domain.</p>
     <h3>Credits</h3><p>© 2026 Md Rifath Ahamed, Master's student, Ecology and Evolutionary Biology, University of Helsinki. Look inspired by Henrikki Tenkanen's Midsummer movement map. Built with three.js (MIT) and the Barlow typeface (OFL). Code and README are on <a href="https://github.com/mdrifathahamed/wingways">GitHub</a>.</p>
@@ -319,7 +322,7 @@ let moved = 0, pinch = null;
 function hit(x, y, reach) {
   let best = null, d0 = reach;
   for (const h of shown) if (facing(h.p)) {
-    const [a, b] = screen(h.p), f = flying.get(h.key), d = Math.hypot(a - x, b - y) - (f ? 8 : 0) - (shownNow(h) ? 4 : 0);
+    const [a, b] = screen(h.p), f = flying.get(h.key), d = Math.hypot(a - x, b - y) - (f ? birdPixels(h) * .3 : 0) - (shownNow(h) ? 4 : 0);
     if (d < d0) { d0 = d; best = h; }
   }
   return best;
@@ -356,12 +359,12 @@ canvas.addEventListener('pointermove', e => {
   if (e.buttons & 2 || e.shiftKey || S.follow) { S.heading += dx * .3; S.tilt = clamp(S.tilt - dy * .2, -60, 78); }
   else drag(dx, dy);
 });
-const lift = e => {
+const release = e => {
   if (!fingers.delete(e.pointerId)) return;
   pinch = null; canvas.classList.remove('drag');
   if (e.type === 'pointerup' && moved < 5) { const h = hit(e.clientX, e.clientY, e.pointerType === 'mouse' ? 16 : 28); if (h) pickBird(h, true); }
 };
-canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
+canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 const zoom = f => { S.idle = false; S.wake = 1; if (S.goal) S.goal.dist = clamp(S.goal.dist * f, CLOSEST, wholeEarth() * 1.3); S.dist = clamp(S.dist * f, CLOSEST, wholeEarth() * 1.3); };
 canvas.addEventListener('wheel', e => {
@@ -420,11 +423,11 @@ function draw(dt) {
   if (S.dist > .8 && !fingers.size && !S.follow) { S.heading = turn(0, S.heading) * Math.exp(-dt * 3); S.tilt *= Math.exp(-dt * 3); }   // north up again
   aimCamera(); globe.sharpen(S.lon, S.lat, S.dist);
   const u = lines.uniforms, r = quality.ratio;
-  lines.detail(S.dist < .05);
-  u.uSize.value.set(W * r, H * r); u.uWidth.value = Math.max(1.15 * r, 1.1);
-  u.uSwell.value = clamp((S.dist - .02) / .4, 0, 1); u.uNear.value = camera.near; u.uLift.value = 1 + clamp(S.dist * .004, .0002, .0008);
-  u.uAll.value = S.year === null ? 1 : 0; u.uCal.value = S.cal; u.uNow.value = D.dayOf(S.year ?? 2000, S.cal);
-  u.uYear.value.set(D.yearStart(S.year ?? 2000), D.yearStart((S.year ?? 2000) + 1));
+  const day = D.dayOf(S.year ?? 2000, S.cal), baseDay = lines.detail(D.toXYZ(S.lon, S.lat), S.dist, day, S.cal);
+  u.uSize.value.set(W * r, H * r); u.uWidth.value = Math.max(1.15 * r, 1.1) * mix(1, 3.4, growth());
+  u.uSwell.value = clamp((S.dist - .02) / .4, 0, 1); u.uNear.value = camera.near; u.uLift.value = lift();
+  u.uAll.value = S.year === null ? 1 : 0; 
+  u.uYear.value.set(D.yearStart(S.year ?? 2000) - baseDay, D.yearStart((S.year ?? 2000) + 1) - baseDay);
   u.uTaxon.value = S.taxon; u.uBird.value = S.bird ? S.bird.id : -1; u.uDash.value = S.dist * 2 * TAN / H * 11;
   heads.uniforms.uLift.value = u.uLift.value;
   heads.uniforms.uSize.value = 4.6 * r * (small ? 1.1 : 1);

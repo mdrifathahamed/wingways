@@ -16,7 +16,7 @@ button.main{background:var(--ink);color:#111;border-color:var(--ink);font-weight
 button.main:hover{background:#fff}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 header button{pointer-events:auto;position:fixed;right:20px;top:16px}
-#species{position:fixed;left:8px;top:92px;bottom:156px;width:var(--side);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#444 transparent}
+#species{position:fixed;left:8px;top:98px;bottom:156px;width:var(--side);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#444 transparent}
 #species button{display:grid;grid-template-columns:64px 1fr auto;align-items:center;gap:8px;width:100%;min-height:44px;padding:2px 10px 2px 4px;background:none;border-color:transparent;text-align:left;line-height:1.15}
 #species button:hover{background:#ffffff12}
 #species button[aria-pressed=true]{background:#ffffff1f;border-color:#ffffff40}
@@ -30,7 +30,7 @@ footer{position:fixed;left:0;right:0;bottom:0;padding:10px 20px 8px;background:l
 #date{font:600 30px/1 "Barlow Semi Condensed",Barlow,sans-serif;min-width:104px;font-variant-numeric:tabular-nums}
 #clock{font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}#clock:empty{display:none}
 #status,label{color:var(--soft)}
-#date{min-width:88px}#speed{max-width:176px}
+#date{min-width:88px}#speed{max-width:212px}h1{display:flex;align-items:center;gap:10px}h1 img{width:46px;height:46px}
 label{display:flex;align-items:center;gap:6px}label select{color:var(--ink)}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue)}
 .scale{position:relative;height:56px}
@@ -61,7 +61,7 @@ dialog table{border-collapse:collapse;width:100%;font-size:15px}dialog td,dialog
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);font-size:20px}
 @media(max-width:820px){
   body::before{width:auto;right:0;bottom:auto;height:70px;background:linear-gradient(#101113d0,#10111300)}
-  header{left:14px;top:10px}h1{font-size:32px}header p{margin:0}header button{right:12px;top:10px}
+  header{left:14px;top:10px}h1{font-size:30px}h1 img{width:36px;height:36px}header p{margin:0}header button{right:12px;top:10px}
   #species{left:0;right:0;top:auto;bottom:214px;width:auto;display:flex;overflow:auto hidden;gap:6px;padding:0 10px;scrollbar-width:none}
   #species button{flex:none;width:116px;grid-template-columns:1fr auto;gap:0 4px;padding:2px 8px 6px;background:#17181bd9;font-size:14px;align-content:start}
   #species img{grid-column:1/-1;width:100%;height:48px}

@@ -10,6 +10,7 @@ const font = (family, weight) => {
 };
 const js = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife', target: 'es2021', write: false, legalComments: 'inline' });
 const css = [font('Barlow', 400), font('Barlow', 600), font('Barlow Semi Condensed', 600), read('src/style.css')].join('\n');
-const html = read('src/index.html').toString().replace('/*CSS*/', () => css).replace('/*JS*/', () => js.outputFiles[0].text);
+const logo = 'data:image/svg+xml;base64,' + read('media/logo.svg').toString('base64');
+const html = read('src/index.html').toString().replaceAll('LOGO', logo).replace('/*CSS*/', () => css).replace('/*JS*/', () => js.outputFiles[0].text);
 writeFileSync('index.html', html);
 console.log(`index.html written, ${(html.length / 1e6).toFixed(1)} MB`);

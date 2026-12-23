@@ -1,12 +1,11 @@
-# Wingways
+<p align="center"><a href="https://mdrifathahamed.github.io/wingways/"><img src="media/logo.svg" width="150" alt="Wingways logo: a bird draws a W across the globe"></a></p>
+<h1 align="center">Wingways</h1>
+<p align="center"><b>See where the birds go.</b><br>An interactive globe of 530 tracked birds from 20 species.</p>
+<h3 align="center"><a href="https://mdrifathahamed.github.io/wingways/">Open the globe</a></h3>
 
-**See where the birds go.** An interactive globe of 530 tracked birds from 20 species.
+[![The film: the globe turns while the birds migrate](media/film.webp)](https://mdrifathahamed.github.io/wingways/media/wingways.mp4)
 
-### [Open the globe](https://mdrifathahamed.github.io/wingways/)
-
-[![The globe turning while the birds migrate](media/preview.gif)](https://mdrifathahamed.github.io/wingways/media/wingways.mp4)
-
-*A preview of the film. Click it to watch the whole film (47 seconds, silent), or [open the globe](https://mdrifathahamed.github.io/wingways/) and choose a bird yourself.*
+*The film, at its original speed (47 seconds, silent). Click it to watch in full HD, or [open the globe](https://mdrifathahamed.github.io/wingways/) and choose a bird yourself.*
 
 ## Why this map?
 
@@ -18,7 +17,7 @@ Wingways puts these tracks back on the Earth and lets them move. It opens on tod
 
 ## What can you do with it?
 
-- **Turn and zoom the Earth.** Drag to turn, and scroll or pinch to come closer. From far away each bird is a dot. Only at the closest zoom does the dot give way to a small 3D bird, which trails its route behind it and flies in the manner of its species: a stork soars, a turkey vulture rocks with its wings in a V, and a puffin whirrs at about eleven beats a second.
+- **Turn and zoom the Earth.** Drag to turn, and scroll or pinch to come closer. From far away each bird is a dot. Only when you come close does the dot give way to a small 3D bird, which grows as you approach, trails its route behind it and flies in the manner of its species: a stork soars, a turkey vulture rocks with its wings in a V, and a puffin whirrs at about eleven beats a second.
 - **Change the date and the year.** All years share one calendar by default. Choose a single year to see only the birds that were tracked in it.
 - **Follow one bird.** Click a dot, or choose a species and press *Follow one bird*.
 - **Slow time down.** One second can be ten days, one hour, ten minutes, or one real second. At real speed the wings beat but the bird hardly moves across the map, which is perhaps the best way to feel how long these journeys are.
