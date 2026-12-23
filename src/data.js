@@ -125,6 +125,22 @@ export function aim(h, out) {
   return out;
 }
 
+/** The points a bird passed, going back along its track from where it is now, up to `far`
+ *  (1 = 6371 km). Points: [x, y, z, distance back]. */
+export function wayBack(h, far) {
+  const way = [[...h.p, 0]];
+  let gone = 0;
+  for (let i = h.i; i >= h.v.a && gone < far; i--) {
+    const p = way[way.length - 1], x = xyz[i * 3], y = xyz[i * 3 + 1], z = xyz[i * 3 + 2];
+    const step = Math.hypot(p[0] - x, p[1] - y, p[2] - z);
+    if (step < 1e-9) continue;
+    const f = Math.min((far - gone) / step, 1);
+    gone += step * f;
+    way.push([p[0] + (x - p[0]) * f, p[1] + (y - p[1]) * f, p[2] + (z - p[2]) * f, gone]);
+  }
+  return way;
+}
+
 /** Kilometres flown per day of the year, for the small chart in the time bar. */
 export function kmPerDay(year, taxon) {
   const sum = new Float64Array(365);

@@ -18,7 +18,7 @@ Wingways puts these tracks back on the Earth and lets them move. It opens on tod
 
 ## What can you do with it?
 
-- **Turn and zoom the Earth.** Drag to turn, and scroll or pinch to come closer. From far away each bird is a dot. Only at the closest zoom does the dot give way to a small 3D bird, which flies in the manner of its species: a stork soars, a turkey vulture rocks with its wings in a V, and a puffin whirrs at about eleven beats a second.
+- **Turn and zoom the Earth.** Drag to turn, and scroll or pinch to come closer. From far away each bird is a dot. Only at the closest zoom does the dot give way to a small 3D bird, which trails its route behind it and flies in the manner of its species: a stork soars, a turkey vulture rocks with its wings in a V, and a puffin whirrs at about eleven beats a second.
 - **Change the date and the year.** All years share one calendar by default. Choose a single year to see only the birds that were tracked in it.
 - **Follow one bird.** Click a dot, or choose a species and press *Follow one bird*.
 - **Slow time down.** One second can be ten days, one hour, ten minutes, or one real second. At real speed the wings beat but the bird hardly moves across the map, which is perhaps the best way to feel how long these journeys are.
@@ -66,7 +66,7 @@ All tracks come from the [Movebank Data Repository](https://datarepository.moveb
 
 Birds that appear side by side may have flown in different years, because all years share one calendar unless you choose one. The number of dots reflects the number of tags and not the size of a population: 150 white storks were tracked, but only four upland sandpipers. Light-level positions can be wrong by 150 km or more, particularly in latitude and around the equinoxes, so a puffin that seems to cross land may never have done so.
 
-The 3D birds are simple models built in code from typical body measurements, and they are drawn far larger than life. Their wingbeat rates are calculated from body mass, wingspan and wing area with the equation of Pennycuick (1996), and are therefore estimates for steady flight, not recordings of the birds on the map. A bird that stays in one area is drawn circling over it, although it may in fact be feeding on the ground.
+The 3D birds are simple models built in code from typical body measurements, and they are drawn far larger than life. Their wingbeat rates are calculated from body mass, wingspan and wing area with the equation of Pennycuick (1996), and are therefore estimates for steady flight, not recordings of the birds on the map. A bird that stays in one area is drawn flying loops beside its recorded position, although it may in fact be feeding on the ground.
 
 The film and the globe also differ in their numbers. The film shows 295 birds, each in the July to June season in which it travelled furthest, and counts 19 species. While preparing the globe I found that five of the birds in one crane data set are white-naped cranes and not demoiselle cranes, which makes 20 species.
 

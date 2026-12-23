@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import * as D from './data.js';
 import { SPECIES, beats } from './species.js';
 import { Bird } from './birds.js';
-import { earth, routes, dots } from './globe.js';
+import { earth, routes, dots, trail } from './globe.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => Math.min(Math.max(x, a), b), mix = (a, b, f) => a + (b - a) * f;
@@ -113,7 +113,9 @@ function chooseBirds() {
   for (const { h } of picked) if (!flying.has(h.key)) {
     const bird = new Bird(specs[h.bird.taxon]);
     bird.object.matrixAutoUpdate = false; flock.add(bird.object);
-    flying.set(h.key, { bird, grow: 0, dir: null, ring: Math.random() * 6 });
+    const wake = trail();
+    flock.add(wake.mesh);
+    flying.set(h.key, { bird, trail: wake, grow: 0, dir: null, ring: 8 + Math.random() * 6 });
   }
 }
 
@@ -124,30 +126,43 @@ function moveBirds(dt, fps) {
   for (const [k, f] of flying) {
     const h = byKey.get(k);
     f.grow = clamp(f.grow + (f.leaving || !h ? -dt : dt) * 3, 0, 1);
-    if (!h || (f.leaving && !f.grow)) { flock.remove(f.bird.object); f.bird.mesh.material.dispose(); flying.delete(k); continue; }
+    if (!h || (f.leaving && !f.grow)) { flock.remove(f.bird.object, f.trail.mesh); f.trail.dispose(); f.bird.mesh.material.dispose(); flying.delete(k); continue; }
     const { up, fwd, right, pos, m } = tmp, spec = specs[h.bird.taxon];
     up.set(...h.p).normalize();
     fwd.set(...D.aim(h, way)); fwd.addScaledVector(up, -fwd.dot(up)).normalize();
     if (!fwd.lengthSq()) fwd.copy(eye.north);
     if (f.dir) fwd.lerp(f.dir, Math.exp(-dt * 5)).addScaledVector(up, -fwd.dot(up)).normalize();
     f.dir = (f.dir || V()).copy(fwd);
-    pos.copy(up).multiplyScalar(lines.uniforms.uLift.value);
+    const lift = lines.uniforms.uLift.value;
+    pos.copy(up).multiplyScalar(lift);
     const pixel = camera.position.distanceTo(pos) * 2 * TAN / H, span = birdPixels(h) * pixel * f.grow * (.5 + .5 * near);
-    // A bird that stays in one area circles over it, so that it does not hang in the air
-    f.rest = mix(f.rest ?? (D.kmToday(h) < 40 ? 1 : 0), D.kmToday(h) < 40 ? 1 : 0, 1 - Math.exp(-dt * 2));
+    // A bird that stays in one area does not hang in the air: it flies a loop that begins and
+    // ends at its recorded position, where its line arrives.
+    const stays = D.kmToday(h) < 40 ? 1 : 0;
+    f.rest = mix(f.rest ?? stays, stays, 1 - Math.exp(-dt * 2));
+    if (f.rest < .01) f.ring = 0; else f.ring += dt * .5;
+    right.crossVectors(fwd, up).normalize();
+    const home = pos.clone(), ahead = fwd.clone(), across = right.clone(), r = span * 1.5 * f.rest;
+    const loop = (turned, out) => out.copy(home).addScaledVector(across, r * (1 - Math.cos(turned))).addScaledVector(ahead, r * Math.sin(turned));
     let bank = 0;
-    if (f.rest > .01) {
-      f.ring += dt * .55;
-      const r = span * 1.0 * f.rest, c = Math.cos(f.ring), s = Math.sin(f.ring);
-      right.crossVectors(eye.north, up).normalize();
-      const north = V().crossVectors(up, right);
-      pos.addScaledVector(right, c * r).addScaledVector(north, s * r);
-      const tangent = V().addScaledVector(right, -s).addScaledVector(north, c);
-      fwd.lerp(tangent, f.rest).normalize(); bank = -.35 * f.rest;
+    if (f.rest >= .01) {
+      loop(f.ring, pos);
+      fwd.copy(ahead).multiplyScalar(Math.cos(f.ring)).addScaledVector(across, Math.sin(f.ring)); bank = .35 * f.rest;
     }
+    // The trail starts at the tail, goes back round the loop and then along the recorded track
+    const tail = span * (spec.len / spec.span) * .42, long = span * 9, round = r * Math.min(f.ring, 5.6), track = D.wayBack(h, long);
+    f.trail.set((q, out) => {
+      const back = tail + q * (long - tail);
+      if (r > 1e-7 && (back < round || f.ring > 5.6)) return loop(f.ring - Math.min(back / r, 5.6), out);
+      const s = back - (r > 1e-7 ? round : 0);
+      let k = 1;
+      while (k < track.length - 1 && track[k][3] < s) k++;
+      if (track.length < 2) return out.copy(home).addScaledVector(ahead, -s * 1e-3);
+      const [u, v] = [track[k - 1], track[k]], w = clamp((s - u[3]) / (v[3] - u[3]), 0, 1);
+      return out.set(mix(u[0], v[0], w), mix(u[1], v[1], w), mix(u[2], v[2], w)).normalize().multiplyScalar(lift);
+    }, pixel * 1.6, pixel * 7, .8 * near * f.grow);
     right.crossVectors(fwd, up).normalize();
     up.addScaledVector(right, bank).normalize(); right.crossVectors(fwd, up).normalize();
-    pos.addScaledVector(eye.up, span * .42);
     m.makeBasis(fwd, up, right).scale(right.setScalar(span / spec.span)).setPosition(pos);
     f.bird.object.matrix.copy(m); f.bird.object.matrixWorldNeedsUpdate = true;
     f.bird.uniforms.uUp.value.copy(tmp.up);
@@ -289,7 +304,7 @@ function about() {
     <li><b>Why are some lines dashed?</b> The tag was silent for more than two to four days while the bird moved on, so the route between the two positions is unknown and the shortest line is drawn. After about two weeks of silence (25 days for light-level tags) the line stops.</li>
     <li><b>How exact are the positions?</b> GPS and Argos positions are cleaned of impossible jumps but not smoothed. Small birds carry tags that only measure light, and these can be wrong by 150 km or more; their tracks are smoothed over about two days. For the bar-tailed godwit and the red knot, only the stopovers are known.</li>
     <li><b>Do more dots mean more birds?</b> No. They mean more tags. White storks fill the map because 150 of them were tracked, not because they outnumber the stints.</li>
-    <li><b>Are the 3D birds real?</b> Their routes are, but their bodies are simple models drawn far larger than life. Wingbeat rates are calculated from body size (Pennycuick 1996). A bird that stays in one area is drawn circling over it, and the pink dot marks its position.</li>
+    <li><b>Are the 3D birds real?</b> Their routes are, but their bodies are simple models drawn far larger than life. Wingbeat rates are calculated from body size (Pennycuick 1996). A bird that stays in one area is drawn flying loops beside its recorded position.</li>
     <li><b>What are the blue hills in the time bar?</b> The distance flown by the tracked birds on each day of the year.</li></ul>
     <h3>Controls</h3><p>Drag to turn, scroll or pinch to zoom, right-drag or twist to look around. Click a dot to choose that bird. Space plays and pauses, the left and right arrows move one day.</p>
     <h3>Data</h3><div style="overflow-x:auto"><table><tr><th>Species</th><th>Authors</th><th>Tag</th><th>Source</th></tr>${rows}</table></div>
@@ -405,6 +420,7 @@ function draw(dt) {
   if (S.dist > .8 && !fingers.size && !S.follow) { S.heading = turn(0, S.heading) * Math.exp(-dt * 3); S.tilt *= Math.exp(-dt * 3); }   // north up again
   aimCamera(); globe.sharpen(S.lon, S.lat, S.dist);
   const u = lines.uniforms, r = quality.ratio;
+  lines.detail(S.dist < .05);
   u.uSize.value.set(W * r, H * r); u.uWidth.value = Math.max(1.15 * r, 1.1);
   u.uSwell.value = clamp((S.dist - .02) / .4, 0, 1); u.uNear.value = camera.near; u.uLift.value = 1 + clamp(S.dist * .004, .0002, .0008);
   u.uAll.value = S.year === null ? 1 : 0; u.uCal.value = S.cal; u.uNow.value = D.dayOf(S.year ?? 2000, S.cal);
@@ -412,7 +428,7 @@ function draw(dt) {
   u.uTaxon.value = S.taxon; u.uBird.value = S.bird ? S.bird.id : -1; u.uDash.value = S.dist * 2 * TAN / H * 11;
   heads.uniforms.uLift.value = u.uLift.value;
   heads.uniforms.uSize.value = 4.6 * r * (small ? 1.1 : 1);
-  heads.set(shown, h => [(isChosen(h) ? 1.5 : 1) * (flying.has(h.key) ? mix(1, .55, closeness()) : 1), (S.bird ? (isChosen(h) ? 1 : .35) : shownNow(h) ? 1 : .13) * (h.gap ? -1 : 1)]);
+  heads.set(shown, h => [(isChosen(h) ? 1.5 : 1) , (S.bird ? (isChosen(h) ? 1 : .35) : shownNow(h) ? 1 : .13) * (flying.has(h.key) ? Math.max(1 - closeness() * 1.2 * flying.get(h.key).grow, 0) : 1) * (h.gap ? -1 : 1)]);
   if (count % 8 === 0) chooseBirds();
   moveBirds(dt, fps);
   renderer.render(scene, camera);

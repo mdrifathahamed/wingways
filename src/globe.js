@@ -58,10 +58,18 @@ export function earth() {
     fragmentShader: `uniform sampler2D map, close; uniform vec4 area; uniform vec3 sea, land; varying vec2 vUv; varying vec3 vN, vP;
       void main(){
         float m = texture2D(map, vUv).r;
-        vec2 q = area.z > 0. ? (vUv - area.xy)/area.zw : vec2(-1.), side = min(q, 1. - q);
+        vec2 q = vec2(-1.);
+        if (area.z > 0.) {                                // the exact place on a round Earth, not on the flat facet
+          vec3 d = normalize(vP - cameraPosition); float b = dot(cameraPosition, d), c = dot(cameraPosition, cameraPosition) - 1.;
+          vec3 n = cameraPosition + d*(c/(-b + sqrt(max(b*b - c, 0.))));
+          float lon = atan(-n.z, n.x)/6.2831853 + .5;
+          if (lon - area.x > 1.) lon -= 1.; else if (lon < area.x) lon += 1.;
+          q = (vec2(lon, asin(clamp(n.y, -1., 1.))/3.14159265 + .5) - area.xy)/area.zw;
+        }
+        vec2 side = min(q, 1. - q);
         float inside = clamp(min(side.x, side.y)*30., 0., 1.);
         m = mix(m, texture2D(close, q).r, inside);
-        float w = max(fwidth(m)*.7, .04);
+        float w = max(fwidth(m)*.7, mix(.04, .3, inside));
         float edge = 1. - max(dot(normalize(vN), normalize(cameraPosition - vP)), 0.);
         vec3 c = mix(sea, land, smoothstep(.5 - w, .5 + w, m));
         c = c*(1. - .55*pow(edge, 3.)) + vec3(.02,.09,.26)*pow(edge, 5.);
@@ -76,8 +84,8 @@ export function earth() {
       void main(){ vec3 d = normalize(vP - cameraPosition); float b = length(cameraPosition - d*dot(cameraPosition, d));
         float a = pow(clamp((1.10 - b)/.10, 0., 1.), 3.); gl_FragColor = vec4(vec3(.05,.17,.42)*a, 1.); }`,
   }));
-  const borders = outline(map.borders, 1.00012, COLORS.coast, .16);
-  group.add(ball, glow, borders, outline(map.land, 1.00012, COLORS.coast, .5));
+  const borders = outline(map.borders, 1.00003, COLORS.coast, .16);
+  group.add(ball, glow, borders, outline(map.land, 1.00003, COLORS.coast, .5));
   let last = null;
   const sharpen = (lon, lat, dist) => {
     lon = ((lon + 540) % 360 + 360) % 360 - 180;
@@ -92,13 +100,15 @@ export function earth() {
 }
 
 /** Every step of every bird as a thin ribbon; the shader decides what is lit at this moment. */
-export function routes() {
+// A long step is cut into short straight pieces. From close by they must be shorter, or a line
+// would sink below the bird that flies along it.
+function pieces(longest) {
   const A = [], B = [], T = [], M = [];
   const p = [0, 0, 0];
   for (const b of birds) {
     let path = 0;
     for (const [a, z] of b.parts) for (let i = a; i < z; i++) {
-      const w = angle(i, i + 1), n = Math.max(Math.ceil(w / .035), 1), dt = (time[i + 1] - time[i]) / n;
+      const w = angle(i, i + 1), n = Math.max(Math.ceil(w / longest), 1), dt = (time[i + 1] - time[i]) / n;
       let from = between(i, 0, p).slice();
       for (let k = 0; k < n; k++) {
         const to = between(i, (k + 1) / n, p).slice(), day = time[i] + dt * k;
@@ -115,13 +125,16 @@ export function routes() {
   const add = (name, list, n) => g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(list), n));
   add('aA', A, 3); add('aB', B, 3); add('aT', T, 4); add('aM', M, 3);
   g.instanceCount = T.length / 4;
+  return g;
+}
+export function routes() {
   const uniforms = {
     uSize: { value: new THREE.Vector2(1, 1) }, uWidth: { value: 1.4 }, uSwell: { value: 1 }, uLift: { value: 1.0008 }, uNear: { value: .001 }, uAll: { value: 1 },
     uNow: { value: 0 }, uCal: { value: 0 }, uTrail: { value: 45 }, uFaint: { value: .08 },
     uYear: { value: new THREE.Vector2(-1e6, 1e6) }, uTaxon: { value: -1 }, uBird: { value: -1 }, uDash: { value: .01 },
     uLine: { value: new THREE.Color(COLORS.line) }, uBright: { value: new THREE.Color(COLORS.trail) },
   };
-  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+  const mesh = new THREE.Mesh(pieces(.035), new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: `attribute vec3 aA, aB, aM; attribute vec4 aT;
       uniform vec2 uSize, uYear; uniform float uWidth, uSwell, uLift, uNear, uAll, uNow, uCal, uTrail, uFaint, uTaxon, uBird;
@@ -163,7 +176,9 @@ export function routes() {
       }`,
   }));
   mesh.frustumCulled = false;
-  return { mesh, uniforms };
+  const coarse = mesh.geometry;
+  let fine = null;
+  return { mesh, uniforms, detail(close) { mesh.geometry = close ? (fine ||= pieces(.012)) : coarse; } };
 }
 
 export function dots(max = 2000) {
@@ -188,5 +203,35 @@ export function dots(max = 2000) {
     for (let i = 0; i < n; i++) { pos.setXYZ(i, ...list[i].p); look.setXY(i, ...style(list[i])); }
     pos.needsUpdate = look.needsUpdate = true; g.setDrawRange(0, n);
   } };
+}
+/** The pale trail that streams from the tail of a 3D bird and widens and fades behind it. */
+const TRAIL = 64;
+const trailLook = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  vertexShader: `attribute vec2 aLook; varying vec2 vLook; void main(){ vLook = aLook; gl_Position = projectionMatrix*viewMatrix*vec4(position, 1.); }`,
+  fragmentShader: `varying vec2 vLook;
+    void main(){ float a = vLook.x*(1. - vLook.y*vLook.y); gl_FragColor = vec4(mix(vec3(.10,.36,.85), vec3(.72,.86,1.), vLook.x), a);
+      #include <colorspace_fragment>
+    }`,
+});
+export function trail() {
+  const g = new THREE.BufferGeometry(), index = [];
+  const pos = new THREE.BufferAttribute(new Float32Array(TRAIL * 9), 3), look = new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 2);
+  g.setAttribute('position', pos); g.setAttribute('aLook', look);
+  for (let i = 0; i < TRAIL - 1; i++) for (const k of [0, 1]) { const a = i * 3 + k; index.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); }
+  g.setIndex(index);
+  const mesh = new THREE.Mesh(g, trailLook), dir = new THREE.Vector3(), up = new THREE.Vector3(), side = new THREE.Vector3();
+  mesh.frustumCulled = false;
+  /** at(f, out): point for f = 0 (tail) to 1 (end). Widths in the units of the globe. */
+  const a = new THREE.Vector3(), b = new THREE.Vector3();
+  return { mesh, set(at, thin, wide, light) {
+    for (let i = 0; i < TRAIL; i++) {
+      const f = i / (TRAIL - 1);
+      at(Math.max(f - .01, 0), a); at(Math.min(f + .01, 1), b); dir.subVectors(b, a);
+      at(f, a); up.copy(a).normalize(); side.crossVectors(up, dir).normalize().multiplyScalar((thin + (wide - thin) * f) / 2);
+      for (const k of [-1, 0, 1]) { const n = i * 3 + k + 1; pos.setXYZ(n, a.x + side.x * k, a.y + side.y * k, a.z + side.z * k); look.setXY(n, light * (1 - f) ** 1.6, k); }
+    }
+    pos.needsUpdate = look.needsUpdate = true;
+  }, dispose: () => g.dispose() };
 }
 export { segments, KM };
