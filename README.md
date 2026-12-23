@@ -1,4 +1,4 @@
-<p align="center"><a href="https://mdrifathahamed.github.io/wingways/"><img src="media/logo.svg" width="150" alt="Wingways logo: a bird draws a W across the globe"></a></p>
+<p align="center"><a href="https://mdrifathahamed.github.io/wingways/"><img src="media/logo.svg" width="150" alt="Wingways logo: a bird whose wings are flight lines"></a></p>
 <h1 align="center">Wingways</h1>
 <p align="center"><b>See where the birds go.</b><br>An interactive globe of 530 tracked birds from 20 species.</p>
 <h3 align="center"><a href="https://mdrifathahamed.github.io/wingways/">Open the globe</a></h3>
