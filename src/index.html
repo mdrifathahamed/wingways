@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wingways</title>
+<meta name="claude:search" content="An interactive 3D globe of real bird migration routes. Turn and zoom the dark Earth, move through the year or pick one real year, choose a species and fly along with a small animated 3D bird. Blue lines and magenta dots show satellite and light-level tag tracks.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="See where the birds go: 530 real birds of 20 species on a globe you can turn, zoom and follow.">
+<meta property="og:title" content="Wingways: see where the birds go">
+<meta property="og:description" content="530 tracked birds of 20 species on a globe you can turn, zoom and follow.">
+<meta property="og:image" content="https://mdrifathahamed.github.io/wingways/media/globe.jpg">
+<meta property="og:url" content="https://mdrifathahamed.github.io/wingways/">
+<meta name="twitter:card" content="summary_large_image">
+<style>/*CSS*/</style>
+</head>
+<body>
+<canvas id="view" aria-label="Globe with bird routes. Drag to turn, scroll to zoom."></canvas>
+<header>
+  <h1>Wingways</h1>
+  <p>See where the birds go</p>
+  <button id="about-open">About the data</button>
+</header>
+<nav id="species" aria-label="Species"></nav>
+<section id="card" hidden></section>
+<div id="tip" hidden></div>
+<p id="message" role="status" hidden></p>
+<footer>
+  <div class="row">
+    <button id="play" class="main" aria-label="Pause">Pause</button>
+    <output id="date"></output>
+    <span id="status"></span>
+    <span class="fill"></span>
+    <button id="today">Today</button>
+    <label>Year <select id="year"></select></label>
+    <label>Speed <select id="speed">
+      <option value="0.0416667">1 hour per second</option><option value="0.25">6 hours per second</option>
+      <option value="1" selected>1 day per second</option><option value="3">3 days per second</option><option value="10">10 days per second</option>
+    </select></label>
+    <label class="check"><input type="checkbox" id="whole" checked> Whole routes</label>
+  </div>
+  <div class="scale">
+    <canvas id="chart" aria-hidden="true"></canvas>
+    <input type="range" id="when" min="0" max="364.99" step="0.01" aria-label="Day of the year">
+    <div id="months" aria-hidden="true"></div>
+  </div>
+  <small>© 2026 Md Rifath Ahamed, Master's student, Ecology and Evolutionary Biology, University of Helsinki</small>
+</footer>
+<dialog id="about" aria-labelledby="about-title"></dialog>
+<div id="loading">Unfolding wings…</div>
+<script>/*JS*/</script>
+</body>
+</html>

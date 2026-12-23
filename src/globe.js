@@ -1,0 +1,163 @@
+// The Earth, the lines of the routes and the dots.
+import * as THREE from 'three';
+import map from '../build/map.json';
+import { unpack, toXYZ, birds, time, xyz, isGap, angle, between, calOf, segments, KM } from './data.js';
+
+export const COLORS = { sea: '#262626', land: '#000000', coast: '#b9b9b9', line: '#0a50dc', trail: '#5ab4ff', dot: '#ff2fd0' };
+
+function landPicture() {
+  const w = 4096, h = 2048, c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d'), pts = unpack(map.land.points);
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#fff'; g.beginPath();
+  let at = 0;
+  for (const n of map.land.size) {
+    for (let i = at; i < at + n; i++) g[i === at ? 'moveTo' : 'lineTo']((pts[2 * i] / 65534 + .5) * w, (.5 - pts[2 * i + 1] / 32767) * h);
+    at += n;
+  }
+  g.fill('evenodd');
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 4;
+  return t;
+}
+
+function outline({ size, points }, radius, color, opacity) {
+  const pts = unpack(points), out = [];
+  let at = 0;
+  for (const n of size) {
+    for (let i = at; i < at + n - 1; i++) {
+      const [x1, y1, x2, y2] = [0, 1, 2, 3].map(k => pts[2 * i + k] / 32767 * 180);
+      if ((Math.abs(x1) > 179.9 && Math.abs(x2) > 179.9) || y1 < -89 || y2 < -89) continue;
+      out.push(...toXYZ(x1, y1, radius), ...toXYZ(x2, y2, radius));
+    }
+    at += n;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+}
+
+export function earth() {
+  const group = new THREE.Group();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), new THREE.ShaderMaterial({
+    uniforms: { map: { value: landPicture() }, sea: { value: new THREE.Color(COLORS.sea) }, land: { value: new THREE.Color(COLORS.land) } },
+    vertexShader: `varying vec2 vUv; varying vec3 vN, vP;
+      void main(){ vUv = uv; vN = position; vP = position; gl_Position = projectionMatrix*viewMatrix*vec4(position,1.); }`,
+    fragmentShader: `uniform sampler2D map; uniform vec3 sea, land; varying vec2 vUv; varying vec3 vN, vP;
+      void main(){
+        float m = texture2D(map, vUv).r, w = max(fwidth(m)*.7, .04);
+        float edge = 1. - max(dot(normalize(vN), normalize(cameraPosition - vP)), 0.);
+        vec3 c = mix(sea, land, smoothstep(.5 - w, .5 + w, m));
+        c = c*(1. - .55*pow(edge, 3.)) + vec3(.02,.09,.26)*pow(edge, 5.);
+        gl_FragColor = vec4(c, 1.);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(1.10, 96, 48), new THREE.ShaderMaterial({
+    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*viewMatrix*vec4(position,1.); }`,
+    fragmentShader: `varying vec3 vP;
+      void main(){ vec3 d = normalize(vP - cameraPosition); float b = length(cameraPosition - d*dot(cameraPosition, d));
+        float a = pow(clamp((1.10 - b)/.10, 0., 1.), 3.); gl_FragColor = vec4(vec3(.05,.17,.42)*a, 1.); }`,
+  }));
+  const borders = outline(map.borders, 1.0004, COLORS.coast, .16);
+  group.add(ball, glow, borders, outline(map.land, 1.0004, COLORS.coast, .5));
+  return group;
+}
+
+/** Every step of every bird as a thin ribbon; the shader decides what is lit at this moment. */
+export function routes() {
+  const A = [], B = [], T = [], M = [];
+  const p = [0, 0, 0];
+  for (const b of birds) {
+    let path = 0;
+    for (const [a, z] of b.parts) for (let i = a; i < z; i++) {
+      const w = angle(i, i + 1), n = Math.max(Math.ceil(w / .035), 1), dt = (time[i + 1] - time[i]) / n;
+      let from = between(i, 0, p).slice();
+      for (let k = 0; k < n; k++) {
+        const to = between(i, (k + 1) / n, p).slice(), day = time[i] + dt * k;
+        A.push(...from); B.push(...to);
+        T.push(day, calOf(day), dt, path);
+        M.push(b.id, b.taxon, isGap(i + 1) ? 1 : 0);
+        path += w / n; from = to;
+      }
+    }
+  }
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 0, 1, 0, 1, 1, 0], 3));
+  g.setIndex([0, 1, 2, 2, 1, 3]);
+  const add = (name, list, n) => g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(list), n));
+  add('aA', A, 3); add('aB', B, 3); add('aT', T, 4); add('aM', M, 3);
+  g.instanceCount = T.length / 4;
+  const uniforms = {
+    uSize: { value: new THREE.Vector2(1, 1) }, uWidth: { value: 1.4 }, uAll: { value: 1 },
+    uNow: { value: 0 }, uCal: { value: 0 }, uTrail: { value: 45 }, uFaint: { value: .08 },
+    uYear: { value: new THREE.Vector2(-1e6, 1e6) }, uTaxon: { value: -1 }, uBird: { value: -1 }, uDash: { value: .01 },
+    uLine: { value: new THREE.Color(COLORS.line) }, uBright: { value: new THREE.Color(COLORS.trail) },
+  };
+  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute vec3 aA, aB, aM; attribute vec4 aT;
+      uniform vec2 uSize, uYear; uniform float uWidth, uAll, uNow, uCal, uTrail, uFaint, uTaxon, uBird;
+      varying float vAge, vPath, vGap, vHide;
+      void main(){
+        float age = uAll > .5 ? mod(uCal - aT.y, 365.) : uNow - aT.x;
+        bool routes = uFaint > 0. && (uAll > .5 || (aT.x >= uYear.x && aT.x < uYear.y));
+        float dim = 1.;
+        if (uBird >= 0.) dim = abs(aM.x - uBird) < .5 ? 1.7 : .22;
+        else if (uTaxon >= 0.) dim = abs(aM.y - uTaxon) < .5 ? 1.4 : .10;
+        bool lit = age >= 0. && age - aT.z < uTrail;
+        if (!lit && !routes) { gl_Position = vec4(2., 2., 2., 1.); return; }
+        vec4 a = projectionMatrix*viewMatrix*vec4(aA*1.0008, 1.), b = projectionMatrix*viewMatrix*vec4(aB*1.0008, 1.);
+        if (a.w < .0005 || b.w < .0005) { gl_Position = vec4(2., 2., 2., 1.); return; }
+        vec2 d = (b.xy/b.w - a.xy/a.w)*uSize; float l = length(d);
+        d = l > 1e-4 ? d/l : vec2(1., 0.);
+        float near = lit ? exp(-max(age, 0.)/6.) : 0.;
+        float width = uWidth*(1. + .9*near)*(dim > 1. ? 1.4 : 1.);
+        vec4 q = position.x < .5 ? a : b;
+        q.xy += (vec2(-d.y, d.x)*position.y*width*.5 + d*(position.x - .5)*.6)/uSize*2.*q.w*.5*2.;
+        gl_Position = q;
+        vAge = age - aT.z*position.x; vPath = aT.w + distance(aA, aB)*position.x; vGap = aM.z; vHide = dim;
+        if (!lit) vAge = 1e5;
+      }`,
+    fragmentShader: `uniform vec3 uLine, uBright; uniform float uTrail, uFaint, uDash;
+      varying float vAge, vPath, vGap, vHide;
+      void main(){
+        bool lit = vAge >= 0. && vAge < uTrail;
+        float a = lit ? pow(1. - vAge/uTrail, 1.3)*.85 : 0.;
+        a = max(a, uFaint*(vHide > 1. ? 3. : 1.));
+        if (vGap > .5) { if (fract(vPath/uDash) > .5) discard; a *= .75; }
+        vec3 c = mix(uLine, uBright, lit ? exp(-vAge/7.) : 0.);
+        gl_FragColor = vec4(c, min(a*vHide, 1.));
+        #include <colorspace_fragment>
+      }`,
+  }));
+  mesh.frustumCulled = false;
+  return { mesh, uniforms };
+}
+
+export function dots(max = 2000) {
+  const g = new THREE.BufferGeometry();
+  const pos = new THREE.BufferAttribute(new Float32Array(max * 3), 3), look = new THREE.BufferAttribute(new Float32Array(max * 2), 2);
+  g.setAttribute('position', pos); g.setAttribute('aLook', look);
+  const uniforms = { uSize: { value: 5 }, uColor: { value: new THREE.Color(COLORS.dot) } };
+  const mesh = new THREE.Points(g, new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false,
+    vertexShader: `attribute vec2 aLook; uniform float uSize; varying vec2 vLook;
+      void main(){ vLook = aLook; gl_Position = projectionMatrix*viewMatrix*vec4(position*1.0015, 1.); gl_PointSize = uSize*aLook.x; }`,
+    fragmentShader: `uniform vec3 uColor; varying vec2 vLook;
+      void main(){ float d = length(gl_PointCoord - .5)*2.; float a = 1. - smoothstep(.75, 1., d);
+        if (vLook.y < 0.) a *= smoothstep(.45, .65, d);
+        gl_FragColor = vec4(uColor, a*abs(vLook.y)); 
+        #include <colorspace_fragment>
+      }`,
+  }));
+  mesh.frustumCulled = false;
+  return { mesh, uniforms, set(list, style) {
+    const n = Math.min(list.length, max);
+    for (let i = 0; i < n; i++) { pos.setXYZ(i, ...list[i].p); look.setXY(i, ...style(list[i])); }
+    pos.needsUpdate = look.needsUpdate = true; g.setDrawRange(0, n);
+  } };
+}
+export { segments, KM };

@@ -1,0 +1,17 @@
+{
+  "name": "wingways",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "license": "UNLICENSED",
+  "private": "true",
+  "type": "module",
+  "devDependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-semi-condensed": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "three": "^0.170.0"
+  },
+  "homepage": "https://mdrifathahamed.github.io/wingways/"
+}

@@ -1,0 +1,6 @@
+node_modules/
+data
+video/data/
+*.mp3
+*.wav
+*.m4a
